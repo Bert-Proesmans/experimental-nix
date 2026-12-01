@@ -26,6 +26,14 @@
       "revision": "e713fda5ec9fad59317d86214b1ee646a11896ea",
       "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1132319.e713fda5ec9f/nixexprs.tar.zst?rev=e713fda5ec9fad59317d86214b1ee646a11896ea&lastModified=1795911899",
       "hash": "sha256-SBSMjrMszjivAkz/ppocNu6AF7GIxCeLJvV/V5C1fTg="
+    },
+    "wrapper-manager": {
+      "type": "Tarball",
+      "fetchType": "tarball",
+      "origin": "https://codeberg.org/viperML/wrapper-manager/archive/master.tar.gz",
+      "revision": "5dbc685119c53a10c3f9a74b2716107413889796",
+      "url": "https://codeberg.org/api/v1/repos/viperML/wrapper-manager/archive/5dbc685119c53a10c3f9a74b2716107413889796.tar.gz?rev=5dbc685119c53a10c3f9a74b2716107413889796",
+      "hash": "sha256-JEuM7FjlX48cpDhDrkeIch5nNYANux5o0wcw8vnwUuE="
     }
   }
 }
