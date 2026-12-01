@@ -1,3 +1,4 @@
+# ARCHIVED
 {
   boot.kernelParams = [
     "psi=1" # Send memory stats to userspace, used by systemd.oomd

@@ -24,11 +24,12 @@ in
       ./modules
 
       # Configuration shared between personalities.
-      ./personality/common.nix
+      ./modules/personality/common.nix
 
       # Unique information of this host.
-      ./personality/beta/hardware-configuration.nix
-      ./personality/beta/filesystems.nix
+      ./modules/personality/beta/hardware-configuration.nix
+      ./modules/personality/beta/filesystems.nix
+      ./modules/personality/beta/openssh.nix
 
       (
         { config, ... }:
