@@ -23,6 +23,9 @@ in
       # Reusable configuration, shared between all hosts.
       ./modules
 
+      # Configuration shared between personalities.
+      ./personality/common.nix
+
       # Unique information of this host.
       ./personality/beta/hardware-configuration.nix
       ./personality/beta/filesystems.nix

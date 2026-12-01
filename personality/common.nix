@@ -1,5 +1,47 @@
-{ lib, ... }:
 {
+  inputs,
+  lib,
+  lock,
+  ...
+}:
+{
+  # --- sudo ---
+  security.sudo-rs = {
+    enable = true;
+    execWheelOnly = true;
+    wheelNeedsPassword = true;
+  };
+
+  # --- resolved + mDNS ---
+  services.resolved = {
+    enable = true;
+    settings.Resolve = {
+      # Disabled in favour of mDNS
+      LLMNR = false;
+      # mDNS responder and resolver
+      MulticastDNS = true;
+      Domains = [ "~." ];
+    };
+  };
+
+  # --- nix settings ---
+  nix.settings = {
+    connect-timeout = 5;
+    log-lines = 25;
+    experimental-features = [
+      "nix-command"
+      "flakes"
+    ];
+  };
+
+  # Pin `nixpkgs` in the registry to the exact source this system was built from.
+  nix.registry.nixpkgs.to = {
+    type = "path";
+    path = inputs.nixos;
+    narHash = lock.sources.nixos.hash;
+  };
+
+  # --- locale (Belgium) ---
   # Force be-latin keymap (= BE-AZERTY-ISO)
   services.xserver.xkb.layout = lib.mkDefault "be";
   services.xserver.xkb.variant = lib.mkDefault ""; # Explicitly empty!
