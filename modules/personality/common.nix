@@ -5,6 +5,9 @@
   ...
 }:
 {
+  # --- rollout target (staged boot entries, health gate, reports) ---
+  deploy.enable = true;
+
   # --- sudo ---
   security.sudo-rs = {
     enable = true;

@@ -15,6 +15,8 @@
   # Nested virtualization (requires ExposeVirtualizationExtensions on the host), needed for NixOS VM tests (boot/rollback tests).
   # There is no harm in having both modules loaded at the same time.
   boot.kernelModules = [
+    # Software watchdog; Hyper-V has no emulated hardware watchdog for systemd to arm.
+    "softdog"
     "kvm-amd"
     "kvm-intel"
   ];

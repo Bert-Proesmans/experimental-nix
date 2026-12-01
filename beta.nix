@@ -37,6 +37,9 @@ in
           system.stateVersion = "26.05";
           networking.hostName = "beta";
 
+          # Staged updates boot here, away from daily use.
+          deploy.rebootWindow = "*-*-* 04:00:00";
+
           users.users.bert-proesmans = {
             isNormalUser = true;
             description = "Bert Proesmans";
