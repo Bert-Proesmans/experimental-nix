@@ -2,46 +2,23 @@
   # Version-pinned dependencies, managed through the "lon" CLI.
   # Override a source with a local checkout using; LON_OVERRIDE_<name>=/path/to/checkout nix build ...
   # REF; https://github.com/nikstur/lon
-  sources ? (import ./lon.nix),
+  inputs ? (import ./lon.nix),
 }:
 let
   lock = builtins.fromJSON (builtins.readFile ./lon.lock);
-
-  # Collection of helper methods.
-  # SEEALSO; https://noogle.dev
-  lib = (import (sources.nixos + "/lib")).extend (
-    final: _prev: {
-      # WARN; Extend by namespacing additional functionality to not clobber symbols used by upstream/downstream code!
-
-      # Includes runTest and evalModules helpers.
-      nixos = import (sources.nixos + "/nixos/lib") { lib = final; };
-    }
-  );
-
-  _nixosSystemFunc = import (sources.nixos + "/nixos/lib/eval-config.nix");
-  # Function that wraps system configuration into something to be eval'ed and built.
-  nixosSystem =
-    newArgs:
-    _nixosSystemFunc (
-      {
-        inherit lib;
-        system = null; # Deprecated
-        pkgs = null; # Deprecated
-      }
-      // newArgs
-    );
+  lib = import ./lib.nix { inherit inputs; };
 in
 {
   # Setting outPath makes (toString self) work eg, "${self}/functionality.nix"
   outPath = ./.;
 
   # Build the system closure using; nix build -f beta.nix system.config.system.build.toplevel
-  system = nixosSystem {
-    specialArgs = { inherit sources lock; };
+  system = lib.nixosSystem {
+    specialArgs = { inherit inputs lock; };
     modules = [
       # Upstream modules not part of nixpkgs.
       # Build the disk partitioning script using; nix build -f beta.nix system.config.system.build.diskoScript
-      (sources.disko + "/module.nix")
+      (inputs.disko + "/module.nix")
 
       # Reusable configuration, shared between all hosts.
       ./modules
