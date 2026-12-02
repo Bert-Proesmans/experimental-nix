@@ -1,10 +1,4 @@
-# `writeNushellApplication` is `writeShellApplication` for nushell: it supports runtime dependencies with `runtimeInputs`.
-# Writes an executable nushell script to `/nix/store/<store path>/bin/<name>` and checks its syntax with `nu-check`.
-# Nushell needs no strict mode: it aborts on a failing external command by itself and has no unset variables.
-#
-# Extra arguments may be passed to `stdenv.mkDerivation` by setting `derivationArgs`; note that variables set in this
-# manner will be set when the script is _built,_ not when it's run.
-# Runtime environment variables can be set with the `runtimeEnv` argument.
+# `writeNushellApplication` is `writeShellApplication` for nushell.
 #
 # `writeNushellApplication` has the following arguments:
 #
@@ -14,8 +8,7 @@
 #
 # `text` (String)
 #
-# : The nushell script's text, not including a shebang.
-#   It is a complete script: `def main` (and `def "main sub"`) give it its command line.
+# : The nushell script's text.
 #
 # `runtimeInputs` (List of derivations or strings, _optional_)
 #
@@ -34,7 +27,7 @@
 #
 #   The script path will be given as `$target` in the `checkPhase`.
 #
-#   _Default behavior:_ run `nu-check` (check syntax but don't execute commands). It does not lint like `shellcheck`.
+#   _Default behavior:_ run `nu-check` (check syntax but don't execute commands). It does linting with `nu-lint` (experimental linter).
 #
 # `inheritPath` (Bool, _optional_)
 #
@@ -70,12 +63,11 @@
 #     '';
 #   }
 #
-# This is a package function: call it with `callPackage`, or use `pkgs.writeNushellApplication` on systems made with
-# `lib.nixosSystem` (see ../lib.nix).
 {
   lib,
   writeTextFile,
   nushell,
+  nu-lint,
 }:
 {
   name,
@@ -95,7 +87,7 @@ let
   nuString = value: builtins.toJSON (toString value);
   nuList = values: "[ ${lib.concatMapStringsSep " " nuString values} ]";
 
-  # nushell's PATH is a list of directories, not a colon separated string.
+  # nushell's PATH is a list of directories instead of a colon separated string.
   binPaths = map (package: "${lib.getBin package}/bin") runtimeInputs;
 in
 writeTextFile {
@@ -133,6 +125,7 @@ writeTextFile {
       ''
         runHook preCheck
         target="$target" ${nu} --no-config-file --commands 'nu-check --debug $env.target'
+        ${lib.getExe nu-lint} "$target"
         runHook postCheck
       ''
     else

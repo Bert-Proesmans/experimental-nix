@@ -9,20 +9,19 @@
 
     # Package functions, to be instantiated with callPackage.
     build-support = {
-      writeNushellApplication = import ./build-support/write-nushell-application.nix;
+      writeNushellApplication = import ./write-nushell-application.nix;
     };
 
     # Intentionally shadows the upstream nixosSystem function.
     nixosSystem =
       newArgs:
       import (inputs.nixos + "/nixos/lib/eval-config.nix") (
-        {
+        newArgs
+        // {
           lib = final;
           system = null; # Deprecated
           pkgs = null; # Deprecated
-        }
-        // newArgs
-        // {
+
           modules = [
             # Makes our package functions available as pkgs.<name>.
             {

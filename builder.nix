@@ -16,17 +16,14 @@ in
   system = lib.nixosSystem {
     specialArgs = { inherit inputs lock; };
     modules = [
-      
+
       # Build the disk partitioning script using; nix build -f builder.nix system.config.system.build.diskoScript
       (inputs.disko + "/module.nix")
 
-      
       ./modules
 
-      
       ./modules/personality/common.nix
 
-      
       ./modules/personality/builder/hardware-configuration.nix
       ./modules/personality/builder/filesystems.nix
       ./modules/personality/builder/openssh.nix
