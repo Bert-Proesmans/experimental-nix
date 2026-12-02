@@ -29,19 +29,10 @@ in
       ./modules/personality/builder/openssh.nix
 
       (
-        { config, ... }:
+        { ... }:
         {
           system.stateVersion = "26.05";
           networking.hostName = "builder";
-
-          # Dedicated build and rollout host; its own updates reboot before the evening rollout runs start.
-          health.rebootWindow = "*-*-* 17:30:00";
-          rollout = {
-            enable = true;
-            repoUrl = "https://github.com/Bert-Proesmans/nix-encore";
-            canary = "devlin";
-            fleet = [ "beta" ];
-          };
 
           users.users.bert-proesmans = {
             isNormalUser = true;

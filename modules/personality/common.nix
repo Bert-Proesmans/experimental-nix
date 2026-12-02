@@ -5,10 +5,6 @@
   ...
 }:
 {
-  # --- health gate for staged boot entries, and receiving end for rollouts ---
-  health.enable = true;
-  deploy.enable = true;
-
   # --- sudo ---
   security.sudo-rs = {
     enable = true;
