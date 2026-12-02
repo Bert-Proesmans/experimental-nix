@@ -5,7 +5,8 @@
   ...
 }:
 {
-  # --- rollout target (staged boot entries, health gate, reports) ---
+  # --- health gate for staged boot entries, and receiving end for rollouts ---
+  health.enable = true;
   deploy.enable = true;
 
   # --- sudo ---

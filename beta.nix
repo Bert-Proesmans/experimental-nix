@@ -38,7 +38,7 @@ in
           networking.hostName = "beta";
 
           # Staged updates boot here, away from daily use.
-          deploy.rebootWindow = "*-*-* 04:00:00";
+          health.rebootWindow = "*-*-* 04:00:00";
 
           users.users.bert-proesmans = {
             isNormalUser = true;

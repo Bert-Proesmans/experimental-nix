@@ -2,6 +2,7 @@
 # Nothing in here may be specific to a single host; that belongs in ./personality/<host>.
 {
   imports = [
+    ./health
     ./deploy
     ./rollout
   ];

@@ -7,6 +7,11 @@
     # Includes runTest and evalModules helpers.
     nixos = import (inputs.nixos + "/nixos/lib") { lib = final; };
 
+    # Package functions, to be instantiated with callPackage.
+    build-support = {
+      writeNushellApplication = import ./build-support/write-nushell-application.nix;
+    };
+
     # Intentionally shadows the upstream nixosSystem function.
     nixosSystem =
       newArgs:
@@ -17,6 +22,19 @@
           pkgs = null; # Deprecated
         }
         // newArgs
+        // {
+          modules = [
+            # Makes our package functions available as pkgs.<name>.
+            {
+              nixpkgs.overlays = [
+                (pkgs: _: {
+                  writeNushellApplication = pkgs.callPackage final.build-support.writeNushellApplication { };
+                })
+              ];
+            }
+          ]
+          ++ (newArgs.modules or [ ]);
+        }
       );
   }
 )

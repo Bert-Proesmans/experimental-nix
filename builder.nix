@@ -38,7 +38,7 @@ in
           networking.hostName = "builder";
 
           # Dedicated build and rollout host; its own updates reboot before the evening rollout runs start.
-          deploy.rebootWindow = "*-*-* 17:30:00";
+          health.rebootWindow = "*-*-* 17:30:00";
           rollout = {
             enable = true;
             repoUrl = "https://github.com/Bert-Proesmans/nix-encore";

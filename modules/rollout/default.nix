@@ -24,27 +24,18 @@ let
     }
   );
 
-  rollout = pkgs.writeShellApplication {
+  rollout = pkgs.writeNushellApplication {
     name = "rollout";
-    # jq programs are single quoted on purpose; the ssh command is meant to expand client side.
-    excludeShellChecks = [
-      "SC2016"
-      "SC2029"
-    ];
     runtimeInputs = [
       config.nix.package
-      pkgs.coreutils
       pkgs.git
-      pkgs.hostname
-      pkgs.jq
       pkgs.openssh
-      pkgs.util-linux
     ];
-    text = ''
-      export ROLLOUT_CONFIG=${configFile}
-      export STATE_DIR=${stateDir}
-    ''
-    + builtins.readFile ./rollout.sh;
+    runtimeEnv = {
+      ROLLOUT_CONFIG = configFile;
+      STATE_DIR = stateDir;
+    };
+    text = builtins.readFile ./rollout.nu;
   };
 in
 {
@@ -92,9 +83,9 @@ in
       isSystemUser = true;
       group = "rollout";
       home = stateDir;
-      # deploy: read the webhook and state; wheel: sudo-rs is restricted to wheel.
+      # health: read the webhook and state; wheel: sudo-rs is restricted to wheel.
       extraGroups = [
-        "deploy"
+        "health"
         "wheel"
       ];
     };
