@@ -27,6 +27,7 @@ in
       ./modules/personality/builder/hardware-configuration.nix
       ./modules/personality/builder/filesystems.nix
       ./modules/personality/builder/openssh.nix
+      ./modules/personality/builder/build-next.nix
 
       (
         { ... }:
