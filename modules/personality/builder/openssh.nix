@@ -1,5 +1,4 @@
 {
-  # Admin access only; the builder never serves editors or forwards agents/ports.
   services.openssh = {
     enable = true;
     allowSFTP = false;

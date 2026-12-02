@@ -16,17 +16,17 @@ in
   system = lib.nixosSystem {
     specialArgs = { inherit inputs lock; };
     modules = [
-      # Upstream modules not part of nixpkgs.
+      
       # Build the disk partitioning script using; nix build -f devlin.nix system.config.system.build.diskoScript
       (inputs.disko + "/module.nix")
 
-      # Reusable configuration, shared between all hosts.
+      
       ./modules
 
-      # Configuration shared between personalities.
+      
       ./modules/personality/common.nix
 
-      # Unique information of this host.
+      
       ./modules/personality/devlin/hardware-configuration.nix
       ./modules/personality/devlin/filesystems.nix
       ./modules/personality/devlin/openssh.nix
