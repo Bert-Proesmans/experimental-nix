@@ -9,6 +9,7 @@
 def main [
     --repository: string # GitHub repository as <owner>/<name> (required)
     --branch: string # Branch to build (required)
+    --dryrun # Only evaluate; do not build and do not record the tree as built
 ] {
     if $repository == null or $branch == null {
         error make { msg: "--repository and --branch are required" }
@@ -37,7 +38,7 @@ def main [
     # Fact expectation: tree hash that was built last; a missing file reads as empty.
     let built = if ($marker | path exists) { open --raw $marker | str trim } else { "" }
 
-    if $built == $tree {
+    if not $dryrun and $built == $tree {
         print $"($branch) tree ($tree) was already built"
         return
     }
@@ -52,16 +53,20 @@ def main [
 
     cd $source
     let success = try {
-        # --keep-going reports all failures
-        # The out links are GC roots (result, result-2, ...); they keep the outputs of the last successful build alive.
-        ^nix-build ci.nix --keep-going --out-link $out_link
+        if $dryrun {
+            ^nix-build ci.nix --keep-going --dry-run
+        } else {
+            # --keep-going reports all failures
+            # The out links are GC roots (result, result-2, ...); they keep the outputs of the last successful build alive.
+            ^nix-build ci.nix --keep-going --out-link $out_link
+        }
         true
     } catch {|err|
         print --stderr $err.msg
         false
     }
 
-    $tree | save --force $marker
+    if not $dryrun { $tree | save --force $marker }
 
     if not $success { exit 1 }
 }

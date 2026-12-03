@@ -6,6 +6,7 @@
   inputs ? (import ./lon.nix),
 }:
 let
+  lib = import ./lib.nix { inherit inputs; };
   toplevel = host: (import host { inherit inputs; }).system.config.system.build.toplevel;
 in
 {
@@ -14,9 +15,11 @@ in
   builder = toplevel ./builder.nix;
 
   # Tests, as `name = <derivation>`; build one with `nix-build ci.nix -A tests.<name>`.
-  # Example: `smoke = lib.nixos.runTest { ... }` (see lib.nixos in lib.nix).
   # recurseForDerivations makes nix-build descend into the set.
   tests = {
     recurseForDerivations = true;
+
+    # Production build-next unit, with --dryrun appended, against an impersonated GitHub.
+    build-next = lib.nixos.runTest (import ./tests/build-next.nix { inherit inputs lib; });
   };
 }
