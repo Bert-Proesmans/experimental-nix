@@ -28,6 +28,7 @@ in
       ./modules/personality/builder/filesystems.nix
       ./modules/personality/builder/openssh.nix
       ./modules/personality/builder/build-next.nix
+      ./modules/personality/builder/health.nix
 
       (
         { ... }:

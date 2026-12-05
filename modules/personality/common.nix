@@ -5,6 +5,17 @@
   ...
 }:
 {
+  # --- boot health ---
+  # A new generation gets 3 boots to turn healthy (health.target), else the loader skips it. See ../health.
+  health.enable = true;
+  boot.loader.systemd-boot.bootCounting.tries = 3;
+  # Every host is managed over the network, a host that is not online cannot be reached to be fixed. With dhcpcd,
+  # network-online.target is reached when it has a lease.
+  systemd.targets.health = {
+    requires = [ "network-online.target" ];
+    after = [ "network-online.target" ];
+  };
+
   # --- sudo ---
   security.sudo-rs = {
     enable = true;
