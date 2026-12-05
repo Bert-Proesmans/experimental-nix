@@ -40,11 +40,11 @@ defaults.virtualisation.qemu.options = [ "-cpu max,-kvmclock" ];
 defaults.boot.kernelParams = [ "lapic=notscdeadline" ];
 ```
 
-- Verified on the Hyper-V host: with these, `tests.build-next` boots all VMs and passes in about 33s.
+- Verified on the Hyper-V host: with these, a two-VM test boots both VMs and passes in about 30s.
 - A VM test without them hangs on Hyper-V.
 - Remove them once the upstream issue is fixed.
 - Not verified on non-Hyper-V hosts.
 
 ### Running tests (any host)
 
-- Wrap VM test runs in `timeout`, and run one at a time: `timeout 900 nix-build ci.nix -A tests.<name> --no-out-link`.
+- Wrap VM test runs in `timeout`, and run one at a time: `timeout 900 nix-build <test file> --no-out-link`.

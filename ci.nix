@@ -1,25 +1,15 @@
-# One derivation per host (the system toplevel), plus the tests. The builder host builds all of it for the `next` branch.
+# One derivation per host (the system toplevel). The builder host builds all of it for the `next` branch.
 #   nix-instantiate ci.nix                # evaluate only
-#   nix-build ci.nix --no-out-link        # build all hosts and tests
+#   nix-build ci.nix --no-out-link        # build all hosts
 #   nix-build ci.nix -A beta --no-out-link  # build one host
 {
   inputs ? (import ./lon.nix),
 }:
 let
-  lib = import ./lib.nix { inherit inputs; };
   toplevel = host: (import host { inherit inputs; }).system.config.system.build.toplevel;
 in
 {
   beta = toplevel ./beta.nix;
   devlin = toplevel ./devlin.nix;
   builder = toplevel ./builder.nix;
-
-  # Tests, as `name = <derivation>`; build one with `nix-build ci.nix -A tests.<name>`.
-  # recurseForDerivations makes nix-build descend into the set.
-  tests = {
-    recurseForDerivations = true;
-
-    # Production build-next unit, with --dryrun appended, against an impersonated GitHub.
-    build-next = lib.nixos.runTest (import ./tests/build-next.nix { inherit inputs lib; });
-  };
 }
