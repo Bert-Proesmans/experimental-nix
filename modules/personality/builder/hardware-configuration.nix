@@ -5,7 +5,6 @@
   # Hyper-V VM settings: Secure Boot off, Dynamic Memory off for predictable build performance, Nested virtualization (ExposeVirtualizationExtensions) on.
   virtualisation.hypervGuest.enable = true;
 
-  boot.initrd.systemd.enable = true;
   # Paravirtual storage (hv_storvsc) and network (hv_netvsc) come from the hypervGuest module.
   boot.initrd.availableKernelModules = [ "sd_mod" ];
 

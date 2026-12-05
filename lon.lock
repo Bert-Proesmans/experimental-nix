@@ -14,10 +14,10 @@
     "nixos": {
       "type": "Tarball",
       "fetchType": "tarball",
-      "origin": "https://channels.nixos.org/nixos-26.05/nixexprs.tar.zst",
-      "revision": "9aa1957a97793db1ac0df0b9f6a9d1da286a24f9",
-      "url": "https://releases.nixos.org/nixos/26.05/nixos-26.05.15439.9aa1957a9779/nixexprs.tar.zst?rev=9aa1957a97793db1ac0df0b9f6a9d1da286a24f9&lastModified=1795963614",
-      "hash": "sha256-IZIoFLlkJAW0aMWocIJ99SocfGk1WFrUiDZCH1UdUe0="
+      "origin": "https://channels.nixos.org/nixos-26.11/nixexprs.tar.zst",
+      "revision": "dd3cfcafd3168dacca0c76edcb40f60247041ade",
+      "url": "https://releases.nixos.org/nixos/26.11/nixos-26.11.937.dd3cfcafd316/nixexprs.tar.zst?rev=dd3cfcafd3168dacca0c76edcb40f60247041ade&lastModified=1796288735",
+      "hash": "sha256-kTFKIqEYYC5XSV9vsMic8DpG/0cu+c0KPrglSt/AA0E="
     },
     "nixpkgs": {
       "type": "Tarball",
