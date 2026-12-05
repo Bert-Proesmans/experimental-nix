@@ -28,5 +28,9 @@ in
 
     # Boot health: a generation that does not boot healthy reboots into the previous one (boot counting).
     health = lib.nixos.runTest (import ./tests/health.nix { inherit inputs lib; });
+
+    # sops-nix with a TPM-sealed age identity (software TPM): sealing, boot, reboot, a copied credential on another TPM,
+    # rotation of a secret, and the failure without a TPM.
+    sops-tpm = lib.nixos.runTest (import ./tests/sops-tpm.nix { inherit inputs lib; });
   };
 }

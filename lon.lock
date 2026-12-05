@@ -27,6 +27,16 @@
       "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1132319.e713fda5ec9f/nixexprs.tar.zst?rev=e713fda5ec9fad59317d86214b1ee646a11896ea&lastModified=1795911899",
       "hash": "sha256-SBSMjrMszjivAkz/ppocNu6AF7GIxCeLJvV/V5C1fTg="
     },
+    "sops-nix": {
+      "type": "GitHub",
+      "fetchType": "tarball",
+      "owner": "Mic92",
+      "repo": "sops-nix",
+      "branch": "master",
+      "revision": "d797e27c9d03344ffafabb8552549441517b04df",
+      "url": "https://github.com/Mic92/sops-nix/archive/d797e27c9d03344ffafabb8552549441517b04df.tar.gz",
+      "hash": "sha256-iTiR9jR4eQz71CPCpaVSbSRzKqRfwcEDDriQ+GNHLio="
+    },
     "wrapper-manager": {
       "type": "Tarball",
       "fetchType": "tarball",
