@@ -1,5 +1,21 @@
 # AGENTS.md
 
+## Working on the code
+
+### What simple programming means
+
+- linear code free of orthogonal concerns
+- maximize usage of the systemd state machine
+- use systemd for the plumbing (aka composition)
+- bash scripts for input/output redirection and/or direct executable execution, nushell for everything else
+
+### Keep information dynamic
+
+- clearly mark assumptions
+- verify assumptations while guaranteeing development progress and light system resource usage
+- environment-related information can be hardcoded if prepended by a guard-clause
+- constraints and direction changes, so do facts which might need reevaluation
+
 ## Testing pitfalls
 
 ### Detect the environment first
