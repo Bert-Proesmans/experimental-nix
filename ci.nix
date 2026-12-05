@@ -25,5 +25,8 @@ in
 
     # The notification socket and its delivery to Discord, against a fake Discord that can be told to fail.
     notify = lib.nixos.runTest (import ./tests/notify.nix { inherit inputs lib; });
+
+    # Boot health: a generation that does not boot healthy reboots into the previous one (boot counting).
+    health = lib.nixos.runTest (import ./tests/health.nix { inherit inputs lib; });
   };
 }
