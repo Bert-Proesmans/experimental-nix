@@ -3,13 +3,13 @@
 # Build every machine configuration and test of a branch of a GitHub repository, once per tree hash.
 # The head of the branch is retrieved from the GitHub REST API and its source tarball is downloaded and unpacked.
 #
-# Exits 1 when a build fails
+# Exits 1 when a build fails, and 3 when there was nothing to build because the tree was built before
 #
 @example "Build the next branch of a repository" "with-env { STATE_DIRECTORY: /var/lib/build-next, CACHE_DIRECTORY: /var/cache/build-next } { ./build-next.nu --repository owner/repo --branch next }"
 def main [
     --repository: string # GitHub repository as <owner>/<name> (required)
     --branch: string # Branch to build (required)
-    --dryrun # Only evaluate; do not build and do not record the tree as built
+    --dryrun # Only evaluate; do not build, do not record the tree as built
 ] {
     if $repository == null or $branch == null {
         error make { msg: "--repository and --branch are required" }
@@ -40,7 +40,8 @@ def main [
 
     if not $dryrun and $built == $tree {
         print $"($branch) tree ($tree) was already built"
-        return
+        # Not 0, so that whatever follows a successful run can tell this one from a build.
+        exit 3
     }
 
     print $"($branch) tree ($tree) differs from built tree '($built)'"
@@ -69,4 +70,11 @@ def main [
     if not $dryrun { $tree | save --force $marker }
 
     if not $success { exit 1 }
+
+    if not $dryrun {
+        # The last line of the run; it is what is announced when the unit succeeds.
+        let short_commit = $head.sha | str substring 0..<7
+        let short_tree = $tree | str substring 0..<7
+        print $"Built `($branch)` of ($repository): commit `($short_commit)`, tree `($short_tree)` <https://github.com/($repository)/commit/($head.sha)>"
+    }
 }

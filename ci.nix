@@ -19,7 +19,11 @@ in
   tests = {
     recurseForDerivations = true;
 
-    # Production build-next unit, with --dryrun appended, against an impersonated GitHub.
+    # Production build-next unit, with --dryrun appended, and the unit that announces a build, against an impersonated
+    # GitHub and Discord.
     build-next = lib.nixos.runTest (import ./tests/build-next.nix { inherit inputs lib; });
+
+    # The notification socket and its delivery to Discord, against a fake Discord that can be told to fail.
+    notify = lib.nixos.runTest (import ./tests/notify.nix { inherit inputs lib; });
   };
 }
