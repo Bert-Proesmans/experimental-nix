@@ -12,4 +12,5 @@ in
   beta = toplevel ./beta.nix;
   devlin = toplevel ./devlin.nix;
   builder = toplevel ./builder.nix;
+  bootstrap = toplevel ./bootstrap.nix;
 }
