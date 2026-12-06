@@ -113,6 +113,19 @@ jobs:
           name: handoff
           path: ${{ runner.temp }}/handoff
 
+      # Reset next to main and push, this removes noise from the PR 'compare' button.
+      - name: Reset next to main
+        run: |
+          git fetch origin next || exit 0
+          git push --force-with-lease=next:"$(git rev-parse FETCH_HEAD)" origin HEAD:refs/heads/next || {
+            echo "::warning::reset of next skipped"
+            exit 0
+          }
+          # Github constructs the event log with timestamps from its own processing pipeline.
+          # This push and the next (by create-pull-request) are too close to each other for ~deterministic
+          # ordering (this before the next one) in the event log.
+          sleep 15
+
       # Copy only the two files lon owns; the artifact content is never executed.
       - name: Apply update
         run: cp "$RUNNER_TEMP/handoff/lon.lock" "$RUNNER_TEMP/handoff/lon.nix" .
