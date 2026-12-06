@@ -31,19 +31,6 @@
 
   # The installer profile enables NetworkManager; common.nix uses networkd.
   networking.networkmanager.enable = lib.mkForce false;
-  networking.useNetworkd = true;
-  networking.useDHCP = true;
-  # resolved answers mDNS only on links that enable it too; networkd defaults to off per link.
-  systemd.network.networks."99-ethernet-default-dhcp".networkConfig.MulticastDNS = true;
-  networking.firewall.allowedUDPPorts = [ 5353 ];
-
-  environment.etc."systemd/dnssd/ssh.dnssd".text = ''
-    [Service]
-    Name=%H
-    Type=_ssh._tcp
-    Port=22
-  '';
-  systemd.services.systemd-resolved.reloadTriggers = [ config.environment.etc."systemd/dnssd/ssh.dnssd".source ];
 
   users.users.nixos.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOs8kDMMm/QFeELt79EG9akdfX7dlfRuTezwVEqbPsM bert@B-PC"
