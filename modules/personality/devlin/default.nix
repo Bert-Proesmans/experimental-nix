@@ -14,7 +14,6 @@
   ];
 
   system.stateVersion = "26.05";
-  networking.hostName = "devlin";
 
   # The system nixpkgs (nixos, release 26.11, same as the home-manager branch) and the per-user profile instead of
   # ~/.nix-profile.

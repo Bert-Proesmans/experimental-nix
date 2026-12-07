@@ -22,6 +22,8 @@ in
 
       ./modules
 
+      { proesmans.host = "beta"; }
+
       ./modules/personality/common.nix
       ./modules/personality/beta
     ];

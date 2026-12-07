@@ -22,6 +22,8 @@ in
 
       ./modules
 
+      { proesmans.host = "devlin"; }
+
       ./modules/personality/common.nix
       ./modules/personality/devlin
     ];

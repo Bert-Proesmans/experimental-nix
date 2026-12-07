@@ -1,0 +1,8 @@
+{
+  "nics": {
+    "eth0": {
+      "mac": "00:15:5d:58:a1:06"
+    }
+  },
+  "virtualization": "microsoft"
+}

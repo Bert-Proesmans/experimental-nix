@@ -5,7 +5,6 @@
   ];
 
   system.stateVersion = "26.05";
-  networking.hostName = "beta";
 
   services.openssh = {
     enable = true;

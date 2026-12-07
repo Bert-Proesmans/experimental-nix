@@ -6,7 +6,6 @@
   ];
 
   system.stateVersion = "26.05";
-  networking.hostName = "builder";
 
   services.openssh = {
     enable = true;

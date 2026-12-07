@@ -16,6 +16,8 @@ in
     modules = [
       ./modules
 
+      { proesmans.host = "bootstrap"; }
+
       ./modules/personality/common.nix
       ./modules/personality/bootstrap
     ];

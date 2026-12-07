@@ -22,6 +22,8 @@ in
 
       ./modules
 
+      { proesmans.host = "builder"; }
+
       ./modules/personality/common.nix
       ./modules/personality/builder
     ];

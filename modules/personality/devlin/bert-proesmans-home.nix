@@ -1,5 +1,16 @@
 # REF; https://github.com/Bert-Proesmans/nix/blob/main/flake/homeModules/users/bert-proesmans/default.nix
-{ pkgs, ... }:
+{
+  lib,
+  osConfig,
+  pkgs,
+  ...
+}:
+let
+  # Every other host with ssh, by its host name: `ssh builder`.
+  sshPeers = lib.filterAttrs (_: host: host.services ? ssh) (
+    removeAttrs osConfig.proesmans.hosts [ osConfig.proesmans.host ]
+  );
+in
 {
   # The release of the first activation on this host; read the home-manager release notes before raising it.
   home.stateVersion = "26.11";
@@ -51,6 +62,15 @@
 
   programs.ssh.enable = true;
   programs.ssh.enableDefaultConfig = false;
+  programs.ssh.settings = lib.mapAttrs' (
+    _: host:
+    lib.nameValuePair host.hostname {
+      HostName = host.address;
+      Port = host.services.ssh.port;
+      HashKnownHosts = false;
+      ForwardAgent = false;
+    }
+  ) sshPeers;
 
   programs.atuin.enable = true;
   programs.atuin.settings = {

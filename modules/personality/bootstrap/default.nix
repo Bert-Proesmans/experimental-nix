@@ -11,7 +11,6 @@
 
   nixpkgs.hostPlatform = "x86_64-linux";
   system.stateVersion = config.system.nixos.release;
-  networking.hostName = "bootstrap";
 
   virtualisation.hypervGuest.enable = true;
 

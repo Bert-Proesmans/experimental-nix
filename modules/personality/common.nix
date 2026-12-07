@@ -46,12 +46,6 @@
   networking.useNetworkd = true;
   networking.useDHCP = true;
 
-  proesmans.dnssd.services.ssh = lib.mkIf config.services.openssh.enable {
-    type = "_ssh._tcp";
-    # ASSUMPTION; The first configured port is the one clients should use.
-    port = lib.head config.services.openssh.ports;
-  };
-
   # --- nix settings ---
   nix.settings = {
     connect-timeout = 5;

@@ -1,0 +1,7 @@
+domain = "alpha.proesmans.eu"
+deploy = "none"
+
+[services.ssh]
+port = 22
+scheme = "ssh"
+mdns = "_ssh._tcp"

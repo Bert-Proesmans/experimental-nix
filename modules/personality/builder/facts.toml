@@ -1,0 +1,8 @@
+domain = "alpha.proesmans.eu"
+# No LUKS in filesystems.nix.
+encrypted = false
+
+[services.ssh]
+port = 22
+scheme = "ssh"
+mdns = "_ssh._tcp"

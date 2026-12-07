@@ -1,3 +1,6 @@
 {
-  imports = [ ./dnssd ];
+  imports = [
+    ./dnssd
+    ./hosts
+  ];
 }
