@@ -5,20 +5,6 @@
     ./build-next.nix
   ];
 
-  services.openssh = {
-    enable = true;
-    allowSFTP = false;
-    settings = {
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
-      AuthenticationMethods = "publickey";
-      AllowTcpForwarding = "no";
-      AllowAgentForwarding = "no";
-      AllowStreamLocalForwarding = "no";
-      X11Forwarding = false;
-    };
-  };
-
   # NOTE; nix-build evaluates ci.nix in this unit, outside the cgroup of the nix-daemon that runs the builds.
   #
   # WARN; Assumes these limits fit; they are not measured. Check using;

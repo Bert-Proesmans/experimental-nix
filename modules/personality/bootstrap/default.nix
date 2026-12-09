@@ -9,20 +9,19 @@
     (modulesPath + "/installer/cd-dvd/installation-cd-minimal.nix")
   ];
 
-  nixpkgs.hostPlatform = "x86_64-linux";
-
-  virtualisation.hypervGuest.enable = true;
-
   # Software watchdog.
-  # NOTE; kvm-intel or kvm-amd loads by itself: udev matches the vmx or svm flag of the CPU.
   boot.kernelModules = [ "softdog" ];
-  boot.initrd.systemd.emergencyAccess = true;
   boot.kernelParams = [
-    "zswap.enabled=1"
-    "zswap.max_pool_percent=50"
-    "zswap.compressor=zstd"
-    "zswap.zpool=zsmalloc"
-  ];
+    "zswap.enabled=0"
+  ]
+  # aarch64 has no VGA, only the serial port.
+  ++ lib.optional config.nixpkgs.hostPlatform.isAarch64 "console=ttyAMA0,115200";
+
+  # NOTE; The image runs from RAM, and installing a 1 GB host (VM.Standard.E2.1.Micro) copies the closure through it. A
+  # live image has no disk to swap to; compressed RAM swap absorbs the peaks.
+  zramSwap.enable = true;
+  # NOTE; Pages in zram have no locality, so reading ahead 8 pages per swap fault only pollutes the swap cache.
+  boot.kernel.sysctl."vm.page-cluster" = 0; # 2^0 = 1 page per swap fault
   boot.zfs.forceImportRoot = false;
 
   # The installer profile enables NetworkManager; common.nix uses networkd.
@@ -37,6 +36,12 @@
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOs8kDMMm/QFeELt79EG9akdfX7dlfRuTezwVEqbPsM bert@B-PC"
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILEeQ/KEIWbUKBc4bhZBUHsBB0yJVZmBuln8oSVrtcA5 bert@B-PC"
   ];
+  # deploy.nu authorizes its login key with ssh-copy-id, which falls back to the password set with passwd on the
+  # installer console.
+  services.openssh.settings = {
+    PasswordAuthentication = lib.mkForce true;
+    AuthenticationMethods = lib.mkForce "publickey password"; # Either one
+  };
   # deploy.nu and nixos-anywhere run sudo non-interactively as nixos.
   security.sudo-rs.extraRules = [
     {
@@ -59,8 +64,4 @@
   nix.registry = lib.mkForce { };
   system.extraDependencies = lib.mkForce [ ];
   environment.defaultPackages = lib.mkForce [ ];
-
-  # Ignore below
-  # Consistent defaults across all machine configurations.
-  system.stateVersion = config.system.nixos.release;
 }

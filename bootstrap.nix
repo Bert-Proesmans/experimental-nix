@@ -5,6 +5,10 @@
   #
   # REF; https://github.com/nikstur/lon
   inputs ? (import ./lon.nix),
+  # x86_64-linux for the home hosts and the OCI E2 shapes; aarch64-linux for gale.
+  # Build the aarch64 ISO on an aarch64 builder using;
+  # nix build -f bootstrap.nix --arg system '"aarch64-linux"' system.config.system.build.isoImage
+  system ? "x86_64-linux",
 }:
 let
   lock = builtins.fromJSON (builtins.readFile ./lon.lock);
@@ -29,6 +33,7 @@ in
       {
         _file = __curPos.file;
         proesmans.facts.hostName = "bootstrap";
+        nixpkgs.hostPlatform = system;
       }
 
       ./modules/personality/common.nix

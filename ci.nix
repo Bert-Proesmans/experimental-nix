@@ -10,52 +10,45 @@
   inputs ? (import ./lon.nix),
 }:
 let
-  lib = import ./lib.nix { inherit inputs; };
+  system = builtins.currentSystem;
 
-  # One nixpkgs evaluation per platform, shared by the hosts: evaluating nixpkgs dominates the evaluation time.
+  # NOTE; Evaluating nixpkgs dominates the evaluation time, so the hosts share one instance.
   # WARN; A host configuration adding its own overlays (nixpkgs.overlays) triggers a re-evaluation of nixpkgs!
-  pkgs =
-    builtins.mapAttrs
-      (
-        system: _:
-        import inputs.nixos {
-          localSystem = { inherit system; };
-          # Empty, like the nixpkgs module passes it: without config, nixpkgs reads $NIXPKGS_CONFIG or
-          # ~/.config/nixpkgs/config.nix of whoever evaluates, and the hosts would differ from their own build.
-          config = { };
-          overlays = [ lib.packagesOverlay ];
-        }
-      )
-      {
-        x86_64-linux = null;
-        aarch64-linux = null;
-      };
-  sharedPkgs =
-    { config, ... }:
-    {
-      nixpkgs.pkgs = pkgs.${config.nixpkgs.hostPlatform.system};
-    };
+  pkgs = import inputs.nixos {
+    localSystem = { inherit system; };
+    # NOTE; No cross-compilation: nixpkgs.pkgs skips the platform checks of the nixpkgs module, so nothing else would notice.
+    crossSystem = null;
+    # NOTE; Empty, like the nixpkgs module passes it: without config, nixpkgs reads $NIXPKGS_CONFIG or
+    # ~/.config/nixpkgs/config.nix of whoever evaluates, and the hosts would differ from their own build.
+    config = { };
+    overlays = [ (import ./lib.nix { inherit inputs; }).packagesOverlay ];
+  };
+  inherit (pkgs) lib;
 
-  build =
-    host: (host.system.extendModules { modules = [ sharedPkgs ]; }).config.system.build.toplevel;
-  toplevel = file: build (import file { inherit inputs; });
+  extend = host: (host.system.extendModules { modules = [ { nixpkgs.pkgs = pkgs; } ]; }).config;
+
+  hosts = lib.filterAttrs (_: host: host.system.config.nixpkgs.hostPlatform.system == system) (
+    lib.mapAttrs (_: file: import file { inherit inputs; }) {
+      beta = ./beta.nix;
+      builder = ./builder.nix;
+      devlin = ./devlin.nix;
+      gale = ./gale.nix;
+      nous = ./nous.nix;
+      poot = ./poot.nix;
+      toot = ./toot.nix;
+    }
+  );
 in
-{
-  beta = toplevel ./beta.nix;
-  devlin = toplevel ./devlin.nix;
-  builder = toplevel ./builder.nix;
-  nous = toplevel ./nous.nix;
-  bootstrap = toplevel ./bootstrap.nix;
-  # Not a host: nu-check and nu-lint over maintainers/*.nu, on the platform that builds it.
+lib.mapAttrs (_: host: (extend host).system.build.toplevel) hosts
+// {
+  bootstrap = (extend (import ./bootstrap.nix { inherit inputs system; })).system.build.isoImage;
+  # Not a host: nu-check and nu-lint over maintainers/*.nu.
   maintainers =
-    let
-      hostPkgs = pkgs.${builtins.currentSystem};
-    in
-    hostPkgs.runCommand "maintainers-check"
+    pkgs.runCommand "maintainers-check"
       {
         nativeBuildInputs = [
-          hostPkgs.nushell
-          hostPkgs.nu-lint
+          pkgs.nushell
+          pkgs.nu-lint
         ];
       }
       ''
