@@ -58,22 +58,19 @@ in
   options.proesmans.services.notify = {
     enable = lib.mkEnableOption "the delivery to Discord of the outcomes that `systemd.services.<name>.notify` selects";
 
-    discord.log.webhookUrlFile = lib.mkOption {
-      type = lib.types.pathWith {
-        absolute = true;
-        inStore = false;
-      };
-      example = "/run/secrets/discord-log-webhook";
-      description = "File with the Discord webhook URL of the log channel. The URL is a secret: keep the file out of the nix store.";
+    discord.log.webhookUrlCredential = lib.mkOption {
+      type = lib.types.strMatching "[A-Za-z0-9_-]+";
+      example = lib.literalExpression "config.proesmans.secrets.discord-log-webhook.name";
+      description = ''
+        The proesmans.secrets entry (a credential) with the Discord webhook URL of the log channel; notify-drain loads
+        it. The URL is a secret: it never reaches the nix store.
+      '';
     };
 
-    discord.alert.webhookUrlFile = lib.mkOption {
-      type = lib.types.pathWith {
-        absolute = true;
-        inStore = false;
-      };
-      example = "/run/secrets/discord-alert-webhook";
-      description = "As `discord.log.webhookUrlFile`, for the alert channel.";
+    discord.alert.webhookUrlCredential = lib.mkOption {
+      type = lib.types.strMatching "[A-Za-z0-9_-]+";
+      example = lib.literalExpression "config.proesmans.secrets.discord-alert-webhook.name";
+      description = "As `discord.log.webhookUrlCredential`, for the alert channel.";
     };
   };
 
@@ -119,6 +116,10 @@ in
       description = "Deliver unit outcomes to Discord";
       # NOTE; Masked while nothing is reported: journalctl without filter follows the whole journal.
       enable = outcomes.success != { } || outcomes.failure != { };
+      secrets = [
+        cfg.discord.log.webhookUrlCredential
+        cfg.discord.alert.webhookUrlCredential
+      ];
       wantedBy = [ config.systemd.targets.multi-user.name ];
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
@@ -132,14 +133,12 @@ in
         ExecStart = utils.escapeSystemdExecArgs [
           (lib.getExe drain)
           (pkgs.writeText "notify-outcomes.json" (builtins.toJSON outcomes))
+          cfg.discord.log.webhookUrlCredential
+          cfg.discord.alert.webhookUrlCredential
         ];
         Restart = "always";
         RestartSec = "1min";
         StateDirectory = stateDirectory;
-        LoadCredential = [
-          "alert:${cfg.discord.alert.webhookUrlFile}"
-          "log:${cfg.discord.log.webhookUrlFile}"
-        ];
         BindReadOnlyPaths = [
           # "-": the path may be missing.
           "-/var/log/journal" # Persistent journal
