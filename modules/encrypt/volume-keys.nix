@@ -24,6 +24,14 @@ in
         <keysDirectory>/<name>, opens another volume during boot.
       '';
     };
+    zfsEncryptionRoots = lib.mkOption {
+      readOnly = true;
+      default = map (volume: volume._name) (lib.filter (volume: volume.type == "zfs_fs") keyed);
+      description = ''
+        The disko zfs_fs volumes with a key, as <pool>/<dataset>: the boot imports their pools and loads their keys. ZFS
+        mounts the datasets at their mountpoint property, NixOS fileSystems has no entry for them.
+      '';
+    };
   };
 
   config = {
