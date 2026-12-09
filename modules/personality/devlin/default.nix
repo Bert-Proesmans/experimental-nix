@@ -1,11 +1,37 @@
 {
+  config,
+  inputs,
+  lib,
+  lock,
+  ...
+}:
+{
   imports = [
     ./hardware-configuration.nix
     ./filesystems.nix
+    ../vscode-server.nix
+    (inputs.home-manager + "/nixos")
   ];
 
   system.stateVersion = "26.05";
   networking.hostName = "devlin";
+
+  # The system nixpkgs (nixos, release 26.11, same as the home-manager branch) and the per-user profile instead of
+  # ~/.nix-profile.
+  home-manager.useGlobalPkgs = true;
+  home-manager.useUserPackages = true;
+  home-manager.verbose = true;
+  home-manager.users.bert-proesmans = ./bert-proesmans-home.nix;
+
+  # Development wants the latest packages, so `nixpkgs` follows the channel that lon tracks for the unstable pin (the
+  # nixos-unstable branch) instead of the stable source this system was built from (common.nix). Nix fetches the channel
+  # head on use and caches it for tarball-ttl.
+  nix.registry.nixpkgs.to = lib.mkForce {
+    type = "tarball";
+    url = lock.sources.nixpkgs.origin;
+  };
+  # The legacy commands (nix-shell -p, <nixpkgs>) resolve through the same registry.
+  nix.nixPath = lib.mapAttrsToList (name: _: "${name}=flake:${name}") config.nix.registry;
 
   users.users.bert-proesmans = {
     isNormalUser = true;

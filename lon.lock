@@ -11,6 +11,16 @@
       "url": "https://github.com/nix-community/disko/archive/44761d4f745b95e037458a0e57133c5700c8e320.tar.gz",
       "hash": "sha256-D35n2Q2v1KrlF9LS/pFl8Z3EBMJW6qvPw5q4HMbXXLg="
     },
+    "home-manager": {
+      "type": "GitHub",
+      "fetchType": "tarball",
+      "owner": "nix-community",
+      "repo": "home-manager",
+      "branch": "release-26.11",
+      "revision": "2020811f261f0a8257e5da64fcff740fb11e6b2e",
+      "url": "https://github.com/nix-community/home-manager/archive/2020811f261f0a8257e5da64fcff740fb11e6b2e.tar.gz",
+      "hash": "sha256-xM7h7yqLkcKaEeRxS8BCQp1h+CJFV/e7UpSgYVuA8jc="
+    },
     "nixos": {
       "type": "Tarball",
       "fetchType": "tarball",
@@ -19,6 +29,16 @@
       "url": "https://releases.nixos.org/nixos/26.11/nixos-26.11.937.dd3cfcafd316/nixexprs.tar.zst?rev=dd3cfcafd3168dacca0c76edcb40f60247041ade&lastModified=1796288735",
       "hash": "sha256-kTFKIqEYYC5XSV9vsMic8DpG/0cu+c0KPrglSt/AA0E="
     },
+    "nixos-vscode-server": {
+      "type": "GitHub",
+      "fetchType": "tarball",
+      "owner": "nix-community",
+      "repo": "nixos-vscode-server",
+      "branch": "master",
+      "revision": "e8aac40ed8d76486859741b1608badeca3475943",
+      "url": "https://github.com/nix-community/nixos-vscode-server/archive/e8aac40ed8d76486859741b1608badeca3475943.tar.gz",
+      "hash": "sha256-vJCjuYXp06XZ9rufttvv/W3mkzQzefYxEvmmsZfUmvw="
+    },
     "nixpkgs": {
       "type": "Tarball",
       "fetchType": "tarball",
@@ -26,14 +46,6 @@
       "revision": "e713fda5ec9fad59317d86214b1ee646a11896ea",
       "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1132319.e713fda5ec9f/nixexprs.tar.zst?rev=e713fda5ec9fad59317d86214b1ee646a11896ea&lastModified=1795911899",
       "hash": "sha256-SBSMjrMszjivAkz/ppocNu6AF7GIxCeLJvV/V5C1fTg="
-    },
-    "wrapper-manager": {
-      "type": "Tarball",
-      "fetchType": "tarball",
-      "origin": "https://codeberg.org/viperML/wrapper-manager/archive/master.tar.gz",
-      "revision": "5dbc685119c53a10c3f9a74b2716107413889796",
-      "url": "https://codeberg.org/api/v1/repos/viperML/wrapper-manager/archive/5dbc685119c53a10c3f9a74b2716107413889796.tar.gz?rev=5dbc685119c53a10c3f9a74b2716107413889796",
-      "hash": "sha256-JEuM7FjlX48cpDhDrkeIch5nNYANux5o0wcw8vnwUuE="
     }
   }
 }
