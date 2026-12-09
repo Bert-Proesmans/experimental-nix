@@ -2,6 +2,7 @@
 {
   imports = [
     ./binary-cache
+    ./build-next
     ./deploy.nix
     ./disko
     ./encrypt

@@ -3,8 +3,9 @@
   imports = [
     ./filesystems.nix
     ./hardware-configuration.nix
-    ./build-next.nix
   ];
+
+  proesmans.services.build-next.enable = true;
 
   ## Signing
   #
@@ -39,6 +40,13 @@
   # NOTE; %d is the credential directory of the unit, systemd expands it in Environment=.
   systemd.services.nix-daemon.environment.NIX_CONFIG =
     "secret-key-files = %d/${config.proesmans.secrets.nix-signing-key.name}";
+
+  proesmans.services.notify = {
+    enable = true;
+    # TEMPORARY; the webhook files are not provisioned yet, the sops secrets replace these paths.
+    discord.log.webhookUrlFile = "/run/secrets/discord-log-webhook";
+    discord.alert.webhookUrlFile = "/run/secrets/discord-alert-webhook";
+  };
 
   services.openssh = {
     enable = true;
