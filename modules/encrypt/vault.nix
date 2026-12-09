@@ -5,6 +5,7 @@
 #   keys         | LUKS2, aes-xts + hmac-sha256 (authenticated)| the root key: tang, or the       | /run/volume-keys,
 #                |                                             | recovery passphrase (console)    | in the initrd only
 #   persistent   | LUKS2, aes-xts + hmac-sha256 (authenticated)| data key persistent-key          | /persistent
+#   nix          | dm-integrity, keyed hmac-sha256, bitmap mode| data key nix-key (integrity)     | /nix
 #   /            | tmpfs                                       |                                  | /
 {
   config,

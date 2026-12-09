@@ -7,6 +7,7 @@
     ./ephemeral.nix
     ./facts
     ./hyper-v.nix
+    ./integrity
     ./mdns
     ./nss-resolve.nix
     ./oom.nix

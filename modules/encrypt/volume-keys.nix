@@ -7,7 +7,11 @@ let
   keyFile = key: "${cfg.keysDirectory}/${key.name}";
   isRoot = volume: volume.type == "luks" && volume.name == "keys";
   keyed = lib.filter (volume: (volume.key or null) != null) config.proesmans.disko.volumes;
-  volumeKeys = map (volume: volume.key // { role = if isRoot volume then "root" else "data"; }) keyed;
+  volumeKeys =
+    map (volume: volume.key // { role = if isRoot volume then "root" else "data"; }) keyed
+    ++ map (device: device.key // { role = "data"; }) (
+      lib.attrValues config.proesmans.integrity.devices
+    );
 in
 {
   options.proesmans.encrypt = {

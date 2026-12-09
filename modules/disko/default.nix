@@ -67,6 +67,7 @@ in
 {
   imports = [
     ./fs-encrypt.nix
+    ./fs-integrity.nix
     ./fs-keyvault.nix
   ];
 
