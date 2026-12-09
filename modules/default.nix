@@ -4,5 +4,6 @@
     ./dnssd
     ./hosts
     ./secrets
+    ./unlock
   ];
 }
