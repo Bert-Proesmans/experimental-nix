@@ -9,23 +9,32 @@
     (modulesPath + "/installer/cd-dvd/installation-cd-minimal.nix")
   ];
 
-  nixpkgs.hostPlatform = "x86_64-linux";
   system.stateVersion = config.system.nixos.release;
 
-  virtualisation.hypervGuest.enable = true;
+  # The aarch64 image is for OCI (gale): no Hyper-V, no kvm-amd/kvm-intel.
+  virtualisation.hypervGuest.enable = config.nixpkgs.hostPlatform.isx86_64;
 
   boot.kernelModules = [
     "softdog"
+  ]
+  ++ lib.optionals config.nixpkgs.hostPlatform.isx86_64 [
     "kvm-amd"
     "kvm-intel"
   ];
   boot.initrd.systemd.emergencyAccess = true;
   boot.kernelParams = [
-    "zswap.enabled=1"
-    "zswap.max_pool_percent=50"
-    "zswap.compressor=zstd"
-    "zswap.zpool=zsmalloc"
-  ];
+    # zram is the only swap device, zswap in front of it would compress every page twice. The kernel leaves zswap off
+    # (CONFIG_ZSWAP_DEFAULT_ON unset); this holds when that default changes.
+    "zswap.enabled=0"
+  ]
+  # aarch64 has no VGA, only the serial port.
+  ++ lib.optional config.nixpkgs.hostPlatform.isAarch64 "console=ttyAMA0,115200";
+
+  # The image runs from RAM, and installing a 1 GB host (VM.Standard.E2.1.Micro) copies the closure through it. A live
+  # image has no disk to swap to; compressed RAM swap absorbs the peaks.
+  zramSwap.enable = true;
+  # zram pages have no locality, so reading ahead 8 pages per swap fault only pollutes the swap cache.
+  boot.kernel.sysctl."vm.page-cluster" = 0;
   boot.zfs.forceImportRoot = false;
 
   # The installer profile enables NetworkManager; common.nix uses networkd.

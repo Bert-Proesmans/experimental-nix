@@ -1,0 +1,20 @@
+# PLACEHOLDER; the real subnet and VCN labels of the tenancy. OCI names an instance
+# <hostname>.<subnet label>.<vcn label>.oraclevcn.com, with this folder name as hostname.
+domain = "sn0000.vcn0000.oraclevcn.com"
+encrypted = true
+
+[services.ssh]
+port = 22
+scheme = "ssh"
+
+# Every host of a domain is a tang server for the others.
+[services.tang]
+port = 7654
+scheme = "http"
+# PLACEHOLDER; the CIDR of the VCN subnet.
+allow = ["10.0.0.0/16"]
+
+# SSH in the initrd: after the whole domain was down, type the recovery passphrase here.
+[services.initrd-ssh]
+port = 2222
+exposure = "local"

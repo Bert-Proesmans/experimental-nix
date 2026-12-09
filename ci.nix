@@ -39,6 +39,17 @@ in
   builder = toplevel ./builder.nix;
   nous = toplevel ./nous.nix;
   bootstrap = toplevel ./bootstrap.nix;
+  # The live image for gale. Needs an aarch64 builder (binfmt emulation or a remote builder).
+  bootstrap-aarch64 = build (
+    import ./bootstrap.nix {
+      inherit inputs;
+      system = "aarch64-linux";
+    }
+  );
+  toot = toplevel ./toot.nix;
+  poot = toplevel ./poot.nix;
+  # Also aarch64, same builder requirement.
+  gale = toplevel ./gale.nix;
   # Not a host: nu-check and nu-lint over maintainers/*.nu, on the platform that builds it.
   maintainers =
     let
