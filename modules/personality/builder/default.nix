@@ -4,6 +4,8 @@
     ./hardware-configuration.nix
   ];
 
+  proesmans.health.enable = true;
+
   proesmans.services.build-next.enable = true;
 
   proesmans.services.notify = {
@@ -12,6 +14,9 @@
     discord.log.webhookUrlFile = "/run/secrets/discord-log-webhook";
     discord.alert.webhookUrlFile = "/run/secrets/discord-alert-webhook";
   };
+
+  # NOTE; A failed build says nothing about this host, and a reboot does not fix it.
+  systemd.services.build-next.health.forget = true;
 
   # NOTE; nix-build evaluates ci.nix in this unit, outside the cgroup of the nix-daemon that runs the builds.
   #

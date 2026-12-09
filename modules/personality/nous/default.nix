@@ -43,6 +43,8 @@ in
     AllowAgentForwarding = lib.mkForce "yes";
   };
 
+  proesmans.health.enable = true;
+
   # Remote development in the browser. The port is opened through facts.nix.
   # WARN; No authentication. Assumes the host sits on an isolated network.
   services.code-server = {

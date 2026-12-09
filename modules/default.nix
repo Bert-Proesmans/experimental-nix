@@ -7,6 +7,7 @@
     ./encrypt
     ./ephemeral.nix
     ./facts
+    ./health
     ./hyper-v.nix
     ./lock-kernel-modules.nix
     ./notify
