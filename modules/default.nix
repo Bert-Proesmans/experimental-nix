@@ -1,6 +1,7 @@
 { ... }:
 {
   imports = [
+    ./build-next
     ./deploy.nix
     ./dnssd.nix
     ./encrypt
