@@ -33,19 +33,6 @@
   # The legacy commands (nix-shell -p, <nixpkgs>) resolve through the same registry.
   nix.nixPath = lib.mapAttrsToList (name: _: "${name}=flake:${name}") config.nix.registry;
 
-  users.users.bert-proesmans = {
-    isNormalUser = true;
-    description = "Bert Proesmans";
-    extraGroups = [
-      "wheel" # Enable 'sudo' for the user
-      "systemd-journal" # Read the systemd service journal without sudo
-    ];
-    openssh.authorizedKeys.keys = [
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOs8kDMMm/QFeELt79EG9akdfX7dlfRuTezwVEqbPsM bert@B-PC"
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILEeQ/KEIWbUKBc4bhZBUHsBB0yJVZmBuln8oSVrtcA5 bert@B-PC"
-    ];
-  };
-
   services.openssh = {
     enable = true;
     # Remote development; editors use sftp for file transfers.
