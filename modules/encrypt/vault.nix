@@ -6,6 +6,7 @@
 #   keys         | LUKS2, aes-xts + hmac-sha256 (authenticated)| the root key: tang, or the       | /run/volume-keys,
 #                |                                             | recovery passphrase (console)    | in the initrd only
 #   persistent   | LUKS2, aes-xts + hmac-sha256 (authenticated)| data key persistent-key          | /persistent
+#   nix          | dm-integrity, keyed hmac-sha256, bitmap mode| data key nix-key (integrity.nix) | /nix
 #   /            | tmpfs                                       |                                  | /
 {
   config,
@@ -59,7 +60,7 @@ in
 
     ## Close the keys volume before the switch to the host OS
     #
-    # Every data key is used once initrd.target is reached: persistent is open (initrd-fs.target).
+    # Every data key is used once initrd.target is reached: persistent and nix are open (initrd-fs.target).
     #
     # NOTE; umount and detach run directly instead of stopping units: systemd-cryptsetup@persistent requires the mount
     # (RequiresMountsFor), so stopping the mount unit would close persistent as well.

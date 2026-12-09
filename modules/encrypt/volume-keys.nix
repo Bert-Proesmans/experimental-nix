@@ -28,7 +28,9 @@ let
   ## The keys, collected from the disko layout
   #
   keyed = lib.filter (volume: (volume.key or null) != null) cfg.diskoVolumes;
-  volumeKeys = map (volume: volume.key // { role = if isRoot volume then "root" else "data"; }) keyed;
+  volumeKeys =
+    map (volume: volume.key // { role = if isRoot volume then "root" else "data"; }) keyed
+    ++ map (device: device.key // { role = "data"; }) (lib.attrValues cfg.integrity);
   dataKeys = lib.filter (key: key.role == "data") volumeKeys;
   installDataKeys = ''
     keys=$(mktemp --directory)
