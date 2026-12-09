@@ -115,6 +115,23 @@
             };
           };
         };
+        partitions.swap = {
+          size = "4G";
+          content = {
+            type = "swap";
+            # Discards the whole partition at swapon and every freed slot after, so the SSD knows those blocks are free.
+            # NOTE; Fine here, unlike on the authenticated volumes: no integrity tags to forge. The SSD does see which swap
+            # slots are in use.
+            discardPolicy = "both";
+            randomEncryption = {
+              enable = true;
+              allowDiscards = true; # Passes the discards of discardPolicy through dm-crypt
+              # NOTE; Without it cryptsetup takes the logical sector size of the disk, eg 512 bytes => 8 encryption
+              # operations per swapped 4 KiB page instead of 1.
+              sectorSize = 4096; # bytes
+            };
+          };
+        };
         # WARN; No allow-discards: per the kernel docs, discarded blocks get a forgeable filler tag.
         partitions.nix = {
           size = "100%";
