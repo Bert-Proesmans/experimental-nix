@@ -1,12 +1,12 @@
 #!/usr/bin/env nix
 #! nix shell nixpkgs#nushell nixpkgs#systemd nixpkgs#coreutils --command nu --no-config-file
 
-# Store the secret on stdin as the systemd credential <name>, then restart the running units that load it.
+# Store the secret on stdin as the systemd credential <name>, then restart the running units that need its new value.
 #
 # Environment:
 #   CREDENTIAL_STORE           the directory of the credentials
 #   CREDENTIAL_KEY             the --with-key of systemd-creds encrypt
-#   CREDENTIAL_UNITS           JSON: the units that load each credential, by credential name
+#   CREDENTIAL_UNITS           JSON: the units to restart after each credential changes, by credential name
 #   SYSTEMD_CREDENTIAL_SECRET  the key of --with-key=host, which systemd-creds makes when it is missing
 
 # The credential name in input, which deploy.nu passes as an argument of a root helper: anything but these characters
@@ -37,11 +37,11 @@ def main [input: string] {
         }
         ^chmod 0600 $new
         ^mv --force $new $file
-        # NOTE; A unit decrypts its credentials when it starts: restart the running units that load this one, so they use the
-        # new value. systemctl ignores the request in the installer chroot.
+        # NOTE; A unit decrypts its credentials when it starts: restart the running units that need the new value.
+        # systemctl ignores the request in the installer chroot.
         let units = $env.CREDENTIAL_UNITS | from json | get --optional $name | default []
         if ($units | is-not-empty) {
-            ^systemctl try-restart ...$units
+            ^systemctl try-restart -- ...$units
         }
     } catch {|error|
         rm --force $new
