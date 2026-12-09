@@ -18,7 +18,8 @@ let
             The name or number other hosts use to reach the service: a DNS name, an mDNS name (<hostname>.local), an IPv4
             address or an IPv6 address, bare (no brackets). Consumers shape it for their own use, like the brackets around an
             IPv6 address in a uri.
-            A DNS name works when the DNS server from DHCP knows the host (an OCI VCN does).
+            A DNS name works when the DNS server from DHCP knows the host (an OCI VCN does). A peer that is still unlocking
+            (in its initrd) only has DNS and mDNS, no /etc/hosts.
           '';
         };
         port = mkOption {
@@ -56,6 +57,16 @@ let
             "local": the port stays closed, only programs on the host itself connect.
             "lan": the port is open to the network.
             WARN; "lan" opens the port on every interface, until facts describe the network interfaces.
+            WARN; The initrd has no firewall: anyone on the network reaches its services, whatever this says.
+          '';
+        };
+        allow = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          example = [ "192.168.1.0/24" ];
+          description = ''
+            Networks (CIDR) the clients of the service come from, for a service that filters by address. tang admits them
+            on top of loopback and link-local IPv6 (proesmans.encrypt.unlock.allow).
           '';
         };
       };
@@ -93,6 +104,11 @@ let
             "none": never deployed, like the live image itself.
           '';
         };
+        encrypted = mkOption {
+          type = types.bool;
+          default = false;
+          description = "Whether the host encrypts its disks, which then unlock at boot over the network (proesmans.encrypt).";
+        };
         nics = mkOption {
           default = { };
           description = ''
@@ -120,6 +136,15 @@ let
           example = "microsoft";
           description = "Generated, see discovered.json: what systemd-detect-virt reports, \"none\" on bare metal. Null until discovered.";
         };
+        tangThumbprint = mkOption {
+          type = types.nullOr (types.strMatching "[A-Za-z0-9_-]{43}"); # base64url SHA-256 (jose jwk thp --algorithm S256)
+          default = null;
+          description = ''
+            The thumbprint of the tang signing key of this host, which peers pin when they bind. While null, peers leave
+            this host out.
+            Generated, see discovered.json: deploy.nu makes or reads the key.
+          '';
+        };
         tpm = mkOption {
           type = types.bool;
           default = false;
@@ -141,7 +166,8 @@ let
           default = { };
           description = ''
             What the host serves, by name.
-            One name does extra work: "ssh" sets the port of openssh.
+            Two names do extra work: "ssh" sets the port of openssh, "tang" runs a tang server so the host helps its
+            domain unlock.
             Any other name only gets what its exposure (firewall) and mdns (announcement) say.
           '';
           type = types.attrsOf (types.submodule service);

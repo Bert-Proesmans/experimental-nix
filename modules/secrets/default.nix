@@ -7,14 +7,12 @@
 let
   self = config.proesmans.facts.self;
   secrets = lib.attrValues config.proesmans.secrets;
+  stateRoot = config.proesmans.ephemeral.stateRoot;
 
   store = "/var/lib/credstore.encrypted";
   key = if self.tpm then "host+tpm2" else "host";
-  # The helpers also run in the installer chroot, before preservation brings the state of an ephemeral root back: they
-  # work below stateRoot. The units read the credentials at their own paths.
-  helperStore = config.proesmans.deploy.stateRoot + store;
   # The key of --with-key=host, which systemd-creds makes when it is missing.
-  hostSecret = config.proesmans.deploy.stateRoot + "/var/lib/systemd/credential.secret";
+  hostSecret = "/var/lib/systemd/credential.secret";
   # The units that load each credential, by credential name.
   units = lib.listToAttrs (
     map (
@@ -30,7 +28,7 @@ let
       pkgs.coreutils # install wc chmod mv
     ];
     runtimeEnv = {
-      CREDENTIAL_STORE = helperStore;
+      CREDENTIAL_STORE = store;
       CREDENTIAL_KEY = key;
       CREDENTIAL_UNITS = builtins.toJSON units;
       SYSTEMD_CREDENTIAL_SECRET = hostSecret;
@@ -44,13 +42,13 @@ let
       pkgs.coreutils # sort
       pkgs.findutils
     ];
-    runtimeEnv.CREDENTIAL_STORE = helperStore;
+    runtimeEnv.CREDENTIAL_STORE = store;
     text = builtins.readFile ./list-credentials.sh;
   };
 
   removeCredential = pkgs.writeNushellApplication {
     name = "deploy-remove-credential";
-    runtimeEnv.CREDENTIAL_STORE = helperStore;
+    runtimeEnv.CREDENTIAL_STORE = store;
     text = builtins.readFile ./remove-credential.nu;
   };
 in
@@ -89,33 +87,53 @@ in
     );
   };
 
-  config = {
-    assertions = [
-      {
-        assertion = lib.allUnique (map (secret: secret.name) secrets);
-        message = "proesmans.secrets: two entries share a credential name: ${
-          toString (map (secret: secret.name) secrets)
-        }";
-      }
-    ];
+  config = lib.mkMerge [
+    {
+      assertions = [
+        {
+          assertion = lib.allUnique (map (secret: secret.name) secrets);
+          message = "proesmans.secrets: two entries share a credential name: ${
+            toString (map (secret: secret.name) secrets)
+          }";
+        }
+        {
+          assertion =
+            secrets == [ ]
+            || stateRoot == null
+            || lib.any (entry: entry.directory == dirOf hostSecret) (
+              config.preservation.preserveAt.${stateRoot}.directories
+            );
+          message = "proesmans.secrets: the credentials need the host key ${hostSecret}, but ${config.proesmans.facts.hostName} does not preserve ${dirOf hostSecret}: add it to preservation.preserveAt.${stateRoot}.directories (modules/ephemeral.nix).";
+        }
+      ];
 
-    systemd.services = lib.mkMerge (
-      lib.concatMap (
-        secret:
-        map (unit: {
-          ${unit} = {
-            serviceConfig.LoadCredentialEncrypted = [ "${secret.name}:${store}/${secret.name}" ];
-            # NOTE; Literal: tpm2.target comes from the upstream systemd units, config.systemd.targets has no tpm2 entry.
-            after = lib.mkIf self.tpm [ "tpm2.target" ];
-          };
-        }) secret.services
-      ) secrets
-    );
+      systemd.services = lib.mkMerge (
+        lib.concatMap (
+          secret:
+          map (unit: {
+            ${unit} = {
+              serviceConfig.LoadCredentialEncrypted = [ "${secret.name}:${store}/${secret.name}" ];
+              # NOTE; Literal: tpm2.target comes from the upstream systemd units, config.systemd.targets has no tpm2 entry.
+              after = lib.mkIf self.tpm [ "tpm2.target" ];
+            };
+          }) secret.services
+        ) secrets
+      );
 
-    proesmans.deploy.helpers = [
-      storeCredential
-      listCredentials
-      removeCredential
-    ];
-  };
+      proesmans.deploy.helpers = [
+        storeCredential
+        listCredentials
+        removeCredential
+      ];
+    }
+
+    (lib.mkIf (secrets != [ ] && stateRoot != null) {
+      preservation.preserveAt.${stateRoot}.directories = [
+        {
+          directory = store;
+          mode = "0700";
+        }
+      ];
+    })
+  ];
 }

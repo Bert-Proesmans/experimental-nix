@@ -31,50 +31,8 @@ in
   };
   users.groups.coders = { };
 
-  # --- ephemeral ---
-  # /etc, and with it /etc/passwd, is rebuilt at every boot, so users are only what this configuration says.
-  users.mutableUsers = false;
-
-  # "uninitialized" makes systemd generate an id on the first boot; systemd-machine-id-commit then persists it.
-  # REF; https://nix-community.github.io/preservation/examples.html
-  boot.initrd.systemd.tmpfiles.settings.preservation."/sysroot/persistent/etc/machine-id".f = {
-    argument = "uninitialized\n";
-  };
-  # The transient id is mounted on the symlink target, not on /etc/machine-id. "" resets all conditions.
-  systemd.services.systemd-machine-id-commit = {
-    unitConfig.ConditionPathIsMountPoint = [
-      ""
-      "/persistent/etc/machine-id"
-    ];
-    serviceConfig.ExecStart = [
-      ""
-      "${config.systemd.package}/bin/systemd-machine-id-setup --commit --root /persistent"
-    ];
-  };
-
-  # Only the identity of the host survives a reboot: its machine id and its ssh host keys. deploy.nu writes them below
-  # stateRoot.
-  # Entries with inInitrd are set up in the initrd, the others in stage 2.
-  proesmans.deploy.stateRoot = "/persistent";
-  preservation = {
-    enable = true;
-    preserveAt."/persistent".files = [
-      {
-        file = "/etc/machine-id";
-        inInitrd = true;
-        how = "symlink";
-        configureParent = true;
-        # D-Bus breaks if this symlink points to nothing.
-        createLinkTarget = true;
-      }
-    ]
-    # sshd-keygen writes a missing host key through its symlink.
-    ++ map (key: {
-      file = key.path;
-      how = "symlink";
-      configureParent = true;
-    }) config.services.openssh.hostKeys;
-  };
+  # Only the machine id, the ssh host keys and what modules preserve survive a reboot.
+  proesmans.ephemeral.stateRoot = "/persistent";
 
   services.openssh = {
     enable = true;
@@ -177,7 +135,7 @@ in
     })
     pkgs.nushell
     pkgs.nil # Nix LSP
-    pkgs.nixfmt # nixfmt
+    pkgs.nixfmt
     pkgs.clang-tools # clangd (LSP)
     (pkgs.python3.withPackages (p: [ p.virtualenv ]))
     # Rust development tools

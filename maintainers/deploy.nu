@@ -103,10 +103,10 @@ def parse-host [input: string]: nothing -> record {
     }
 }
 
-# A secret of the host, from its name: the name ends up in a file name and as a credential name on the target; the name
-# of the host private key is reserved.
+# Resolve a secret or volume key name to its file. The name becomes a file name here and a credential name on the
+# target, so it is restricted; the name of the host key pair is reserved.
 def parse-secret [h: record, input: string]: nothing -> record<name: string, file: string> {
-    let rule = $"a secret name of ($h.name) is letters, digits, - and _, does not start with -, and is not ($HOST_KEY_NAME): got '($input)'"
+    let rule = $"a secret or volume key name of ($h.name) is letters, digits, - and _, does not start with -, and is not ($HOST_KEY_NAME): got '($input)'"
     let name = parse-exactly $input $SECRET_NAME $rule
     if $name == $HOST_KEY_NAME {
         error make { msg: $rule }
@@ -115,20 +115,24 @@ def parse-secret [h: record, input: string]: nothing -> record<name: string, fil
 }
 
 # A deployable host, from parse-host and its proesmans.deploy.manifest: the manifest fields, each secret parsed by
-# parse-secret. The shape is checked by nushell at runtime: a change on the Nix side fails here, before a target is
-# touched.
+# parse-secret. nushell checks the shape at runtime, so a change on the Nix side fails here, before a target is touched.
+# binding.sss (proesmans.encrypt.unlock.binding) stays opaque: it is only forwarded to the target as JSON.
 def parse-host-manifest [h: record, manifest: record<
-    facts: record<deploy: string, tpm: bool, sshHostPublicKeys: list<string>, services: record>
+    facts: record<deploy: string, encrypted: bool, tpm: bool, sshHostPublicKeys: list<string>, services: record>
     secrets: list<record<name: string, rotate: string>>
+    volumeKeys: list<record<name: string, role: string, generate: string, length: int, installerPath: path>>
     sshHostKeys: list<record<path: path, args: list<string>>>
     stateRoot: string
+    preserved: record<directories: list<record<path: string, mode: string>>, files: list<string>>
+    binding: oneof<nothing, record<sss: oneof<nothing, record>, unarmed: list<string>>>
 >]: nothing -> record {
     if $manifest.facts.deploy == "none" {
         error make { msg: $"($h.name) has `deploy = \"none\"`: not a deployable host" }
     }
     let with_file = {|entry| $entry | merge (parse-secret $h $entry.name) }
     let secrets = $manifest.secrets | each $with_file
-    $h | merge $manifest | merge { secrets: $secrets }
+    let volume_keys = $manifest.volumeKeys | each $with_file
+    $h | merge $manifest | merge { secrets: $secrets, volumeKeys: $volume_keys }
 }
 
 def load-host [name: string]: nothing -> record {
@@ -256,6 +260,15 @@ def encrypt-to [encrypted_file: path, public_keys_file: path] {
     }
 }
 
+# A random value for a volume key, in the format of its `generate`.
+def new-volume-key [volume_key: record]: nothing -> string {
+    if $volume_key.generate == "passphrase" {
+        random chars --length $volume_key.length
+    } else {
+        random binary $volume_key.length | encode hex --lower
+    }
+}
+
 # git is the undo of a failed rotation, so it has to be clean where the rotation writes.
 def git-guard [] {
     let dirty = ^git status --porcelain -- $MASTER_PUBLIC_KEYS_FILE ':(glob)modules/personality/*/secrets/**' | str trim
@@ -379,6 +392,34 @@ def deliver-secrets [h: record, secrets: list<record<name: string, file: string>
     }
 }
 
+# Write the unlock metadata: the thumbprint of a tang server, the tang keyslot on the keys volume of an encrypted host.
+# known_host_private_key: the host private key, or null to open it only when the root key is needed.
+def update-unlock [h: record, session: record, known_host_private_key: any] {
+    if "tang" in ($h.facts.services | columns) {
+        let thumbprint = ssh-run-as-root $session tang-arm | str trim
+        record-discovered $h { tangThumbprint: $thumbprint }
+        print $"Recorded the tang thumbprint of ($h.name): commit discovered.json, then run deploy.nu update-unlock for the other hosts of its domain"
+    }
+    if not $h.facts.encrypted {
+        return
+    }
+    if ($h.binding.unarmed | is-not-empty) {
+        print $"No tang thumbprint recorded yet, so left out for ($h.name): ($h.binding.unarmed | str join ', ')"
+    }
+    if $h.binding.sss == null {
+        print $"Fewer tang servers than the unlock threshold have a recorded thumbprint: the volumes of ($h.name) keep the recovery key only. Run deploy.nu update-unlock for the tang servers of its domain, then for ($h.name)"
+    } else {
+        # NOTE; The recovery passphrase authorizes the rebind and stays valid. sss is JSON, so it travels as base64.
+        let root_volume_key = $h.volumeKeys | where {|volume_key| $volume_key.role == "root" } | first
+        if not ($root_volume_key.file | path exists) {
+            error make { msg: $"($root_volume_key.file) is missing: ($h.name) runs with a root key that is not in the repository, restore the file" }
+        }
+        let host_private_key = if $known_host_private_key == null { host-private-key $h } else { $known_host_private_key }
+        let encoded_sss = $h.binding.sss | to json --raw | encode base64
+        decrypt-as $root_volume_key.file $host_private_key | ssh-run-as-root $session deploy-rebind-volumes $encoded_sss
+    }
+}
+
 # Record what the target reports (NICs, virtualization) in discovered.json, which is generated, never edited by hand.
 # A NIC is an ethernet interface with a parent bus (PCI, vmbus, usb; not bridges, tunnels, veth), keyed by name, with the
 # permanent MAC when the driver reports it.
@@ -402,24 +443,42 @@ def new-ssh-host-key [tree: path, key: record]: nothing -> string {
     ^ssh-keygen -y -f $file | str trim | split row " " | first 2 | str join " " # -y: print the public key of the private key file
 }
 
+# The installed root has no preservation mounts before its first boot. Recreate them below /mnt (directories as bind
+# mounts, files as symlinks), so nixos-install and the helpers in nixos-enter find the state at the usual paths. The
+# reboot drops them.
+def bind-preserved [h: record, session: record] {
+    for directory in $h.preserved.directories {
+        let source = $"/mnt($h.stateRoot)($directory.path)"
+        let target = $"/mnt($directory.path)"
+        ssh-run $session sudo --non-interactive install --directory --mode $directory.mode $source $target
+        ssh-run $session sudo --non-interactive mount --bind $source $target
+    }
+    for file in $h.preserved.files {
+        let target = $"/mnt($file)"
+        ssh-run $session sudo --non-interactive mkdir --parents ($target | path dirname)
+        ssh-run $session sudo --non-interactive ln --symbolic --force --no-dereference $"($h.stateRoot)($file)" $target
+    }
+}
+
 ## Commands
 #
 
-# Provision a machine booted with the bootstrap ISO: install, finish the installed system before its first boot, reboot
-# into it.
+# Provision a machine booted from the bootstrap ISO: install, finish the system before its first boot, reboot into it.
 #
 # Flow:
-#   1. Locally, before the target is touched: make the host key pair when it is missing (asks for your master private key
-#      when the host key pair exists and the host has secrets), build the disko script and the system.
+#   1. Locally, before the target is touched: make the host key pair and the volume keys when they are missing (asks for
+#      your master private key when existing keys must be decrypted), build the disko script and the system.
 #   2. Log in to the installer with a login key made for this run; ssh-copy-id authorizes it with
 #      your own key, or asks for the password of the account once. Check that it is the installer, and that it has a TPM
 #      when the facts say so.
-#   3. nixos-anywhere partitions and installs. Its inputs (sshd host keys, machine-id) are staged in the private run
-#      directory and deleted as soon as it is done.
-#   4. In the installed system, still mounted at /mnt: record the sshd host keys, push the secrets, record the hardware.
+#   3. nixos-anywhere partitions, deploy.nu binds the preserved paths below /mnt, nixos-anywhere installs. Its plaintext
+#      inputs (volume keys, sshd and initrd host keys, machine-id) are staged in the private run directory and deleted as
+#      soon as it is done.
+#   4. In the installed system, still mounted at /mnt: record the sshd host keys, push the secrets, write the unlock
+#      metadata, record the hardware.
 #   5. Reboot into the installed system.
-# When a step of 4 fails, the installed system stays mounted: retry it with push-secrets --installer or record-hardware
-# --installer, then reboot the installer by hand.
+# When a step of 4 fails, the installed system stays mounted: retry it with push-secrets --installer, update-unlock
+# --installer or record-hardware --installer, then reboot the installer by hand.
 @example "Provision beta on the booted bootstrap ISO" "deploy.nu install beta nixos@bootstrap.local"
 def "main install" [
     host: string # Host entrypoint at the repository root, <host>.nix
@@ -429,9 +488,20 @@ def "main install" [
         # 1. Local work.
         let h = load-host $host
         let secrets = parse-deliverable-secrets $h
-        # Null for a host without secrets: it has nothing to decrypt, so it needs no host key pair and never asks for the
-        # master private key.
-        let host_private_key = if ($secrets | is-empty) { null } else { host-private-key $h }
+        # NOTE; Without volume keys or secrets there is nothing to decrypt: no host key pair, no master private key.
+        # Otherwise the host key pair is made when missing: new volume keys are encrypted to it.
+        let host_private_key = if ($h.volumeKeys | is-empty) and ($secrets | is-empty) {
+            null
+        } else {
+            let host_private_key = host-private-key $h
+            for volume_key in $h.volumeKeys {
+                if not ($volume_key.file | path exists) {
+                    new-volume-key $volume_key | encrypt-to $volume_key.file $h.host_public_key_file
+                    print $"Generated ($volume_key.name) of ($h.name): commit ($volume_key.file)"
+                }
+            }
+            $host_private_key
+        }
         print $"Building ($h.name)"
         let disko = ^nix-build $h.entrypoint --attr system.config.system.build.diskoScript --no-out-link | str trim
         let toplevel = ^nix-build $h.entrypoint --attr system.config.system.build.toplevel --no-out-link | str trim
@@ -452,7 +522,7 @@ def "main install" [
         # NOTE; extra-files is copied into the installed root, modes kept, before nixos-install runs, so the boot entries already
         # carry this machine-id.
         let tree = $stage | path join "extra-files"
-        # Host state lives below the state root, which an ephemeral root restores at boot.
+        # NOTE; Host state lives below the state root; bind-preserved shows it at the usual paths before nixos-install.
         let state_tree = $tree | path join ($h.stateRoot | str trim --left --char "/")
         let machine_id_file = $state_tree | path join "etc" "machine-id"
         mkdir ($machine_id_file | path dirname)
@@ -461,12 +531,21 @@ def "main install" [
         let sshd_public_keys = $h.sshHostKeys | each {|ssh_host_key| new-ssh-host-key $state_tree $ssh_host_key }
         ^find $tree -type d -exec chmod 0755 "{}" +
         ^chmod 0444 $machine_id_file
+        let disk_keys_dir = $stage | path join "disk-keys"
+        mkdir $disk_keys_dir
+        let disk_key_args = $h.volumeKeys | each {|volume_key|
+            let plaintext_file = $disk_keys_dir | path join $volume_key.name
+            decrypt-as $volume_key.file $host_private_key | save --raw $plaintext_file
+            ["--disk-encryption-keys" $volume_key.installerPath $plaintext_file]
+        } | flatten
         let substitute = if $h.facts.deploy == "push" { ["--no-substitute-on-destination"] } else { [] }
         print $"Installing ($h.name) with machine-id ($machine_id)"
         # WARN; Keep kexec in --phases: without it nixos-anywhere logs in as root right away, which has no key on the ISO. On
         # the installer the phase is a no-op.
         try {
-            ^nixos-anywhere --phases kexec,disko,install -i $installer_session.identity ...$substitute --extra-files $tree --store-paths $disko $toplevel $installer
+            ^nixos-anywhere --phases kexec,disko -i $installer_session.identity ...$substitute ...$disk_key_args --store-paths $disko $toplevel $installer
+            bind-preserved $h $installer_session
+            ^nixos-anywhere --phases kexec,install -i $installer_session.identity ...$substitute --extra-files $tree --store-paths $disko $toplevel $installer
         } finally {
             rm --recursive --force $stage
         }
@@ -475,6 +554,7 @@ def "main install" [
         record-discovered $h { sshHostPublicKeys: $sshd_public_keys }
         print $"Recorded the sshd host keys of ($h.name): commit discovered.json"
         deliver-secrets $h $secrets $installer_session $host_private_key
+        update-unlock $h $installer_session $host_private_key
         record-hardware $h $installer_session
         print $"Recorded the hardware of ($h.name): commit discovered.json"
 
@@ -498,6 +578,29 @@ def "main push-secrets" [
         let session = connect $h $target $installer $tmpdir
         let host_private_key = if ($secrets | is-empty) { null } else { host-private-key $h }
         deliver-secrets $h $secrets $session $host_private_key
+    }
+}
+
+# Write the unlock metadata of a host (modules/encrypt/unlock):
+#   - a tang server makes its keys when it has none and records their thumbprint in discovered.json, which the other
+#     hosts of its domain pin when they bind;
+#   - an encrypted host gets a keyslot for the tang servers of its domain on its keys volume, so it unlocks unattended.
+#     The keyslot is replaced, so rerun when the tang servers change; servers without a thumbprint are skipped and
+#     reported.
+# Asks for your master private key when binding: the recovery passphrase authorizes the change. Targets the running
+# host, or with --installer the installer with the installed system mounted at /mnt.
+@example "Bind beta to the tang servers of its domain" "deploy.nu update-unlock beta beta.local"
+def "main update-unlock" [
+    host: string # Host entrypoint at the repository root, <host>.nix
+    target: string # ssh destination of the running host, or of the installer with --installer; passed to ssh as is
+    --installer # The target is the installer, with the installed system mounted at /mnt
+] {
+    in-repo {|tmpdir|
+        let h = load-host $host
+        if (not $h.facts.encrypted) and ("tang" not-in ($h.facts.services | columns)) {
+            error make { msg: $"($h.name) has no tang fact and is not encrypted: it has no unlock metadata" }
+        }
+        update-unlock $h (connect $h $target $installer $tmpdir) null
     }
 }
 
@@ -621,14 +724,15 @@ def "main rotate-master-key-pair" [
     }
 }
 
-# Start all secrets over: to set up the master key pair, or for a leaked or lost master private key. Asks for the current
+# Start all secrets over: for the first setup, or when the master private key leaked or is lost. Asks for the current
 # master private key (Enter when it is lost) and a new one, then for every deployable host:
 #   - makes a new host key pair;
-#   - asks again for every secret (third-party issued, proesmans.secrets), printing where to rotate it; Enter keeps the
-#     current value when the current master private key opens it.
-# Then it replaces every secrets folder, which deletes the files no host names. Commits nothing. Refuses uncommitted secret
-# changes so git can undo a run that fails halfway; everything is staged before anything is deleted.
-# GOTCHA; a deployed host keeps its old secrets: push-secrets to the hosts listed at the end.
+#   - asks again for every third-party secret (proesmans.secrets), printing where to rotate it; Enter keeps the current
+#     value when the current master private key still opens it;
+#   - generates every volume key again.
+# Then it replaces every secrets folder, deleting the files no host names. Commits nothing. Uncommitted secret changes
+# are refused so git can undo a run that fails halfway, and everything is staged before anything is deleted.
+# Deployed hosts keep their old secrets and volume keys: reinstall the hosts listed at the end.
 @example "Create the secrets, or start them over" "deploy.nu reset-all-secrets"
 def "main reset-all-secrets" [] {
     in-repo {|tmpdir|
@@ -667,6 +771,10 @@ def "main reset-all-secrets" [] {
                     $unset_secrets = $unset_secrets | append $"($h.name) ($declared_secret.name)"
                 }
             }
+            for volume_key in $h.volumeKeys {
+                let staged_encrypted_volume_key_file = $staged_secrets_dir | path join $"($volume_key.name).age"
+                new-volume-key $volume_key | encrypt-to $staged_encrypted_volume_key_file $new_host_public_key_file
+            }
         }
 
         # Everything is answered: replace.
@@ -685,7 +793,7 @@ def "main reset-all-secrets" [] {
         # WARN; Assumes a host with a discovered.json was deployed.
         let deployed = $hosts | where {|h| $h.discovered_file | path exists } | get name
         if ($deployed | is-not-empty) {
-            print $"Installed with the old secrets, push-secrets to them: ($deployed | str join ', ')"
+            print $"Installed with the old secrets and volume keys, reinstall them: ($deployed | str join ', ')"
         }
     }
 }
