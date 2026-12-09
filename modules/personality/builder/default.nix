@@ -5,6 +5,8 @@
     ./hardware-configuration.nix
   ];
 
+  proesmans.health.enable = true;
+
   proesmans.services.build-next.enable = true;
 
   ## Signing
@@ -47,6 +49,9 @@
     discord.log.webhookUrlFile = "/run/secrets/discord-log-webhook";
     discord.alert.webhookUrlFile = "/run/secrets/discord-alert-webhook";
   };
+
+  # NOTE; A failed build says nothing about this host, and a reboot does not fix it.
+  systemd.services.build-next.health.forget = true;
 
   services.openssh = {
     enable = true;
