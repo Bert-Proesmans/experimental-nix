@@ -7,6 +7,7 @@
 }:
 {
   imports = [
+    ./health.nix
     ./nss-resolve.nix
     ./oom.nix
   ];
