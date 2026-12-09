@@ -16,9 +16,12 @@ let
   # The key of --with-key=host, which systemd-creds makes when it is missing.
   hostSecret = config.proesmans.deploy.stateRoot + "/var/lib/systemd/credential.secret";
   # The units that load each credential, by credential name.
-  units = lib.mapAttrs (
-    _: secret: map (unit: config.systemd.services.${unit}.name) secret.services
-  ) config.proesmans.secrets;
+  units = lib.listToAttrs (
+    map (
+      secret:
+      lib.nameValuePair secret.name (map (unit: config.systemd.services.${unit}.name) secret.services)
+    ) secrets
+  );
 
   storeCredential = pkgs.writeNushellApplication {
     name = "deploy-store-credential";
@@ -55,9 +58,9 @@ in
   options.proesmans.secrets = lib.mkOption {
     default = { };
     description = ''
-      External secrets, issued by a third party: modules/personality/<host>/secrets/<name>.age, encrypted to the host age
-      key (secrets/host-key.recipient; that key is encrypted to modules/secrets/master.recipients), pushed to the host by
-      deploy.nu as systemd credentials. Services load them with LoadCredentialEncrypted.
+      The secrets that services running on this host need to do their work: API tokens, webhook URLs, passwords. The
+      listed services load each one as a systemd credential.
+      SEEALSO; maintainers/deploy.nu (edit-secret, push-secrets), which stores and delivers the values.
     '';
     type = lib.types.attrsOf (
       lib.types.submodule (
@@ -66,9 +69,7 @@ in
           options = {
             name = lib.mkOption {
               type = lib.types.strMatching "[A-Za-z0-9_][A-Za-z0-9_-]*";
-              default = name;
-              readOnly = true;
-              description = "The name of the credential.";
+              description = "The name of the credential, by which services load it. Defaults to the attribute name.";
             };
             rotate = lib.mkOption {
               type = lib.types.str;
@@ -82,18 +83,29 @@ in
               description = "The units (without .service) that load the credential.";
             };
           };
+          config.name = lib.mkDefault name;
         }
       )
     );
   };
 
   config = {
+    assertions = [
+      {
+        assertion = lib.allUnique (map (secret: secret.name) secrets);
+        message = "proesmans.secrets: two entries share a credential name: ${
+          toString (map (secret: secret.name) secrets)
+        }";
+      }
+    ];
+
     systemd.services = lib.mkMerge (
       lib.concatMap (
         secret:
         map (unit: {
           ${unit} = {
             serviceConfig.LoadCredentialEncrypted = [ "${secret.name}:${store}/${secret.name}" ];
+            # NOTE; Literal: tpm2.target comes from the upstream systemd units, config.systemd.targets has no tpm2 entry.
             after = lib.mkIf self.tpm [ "tpm2.target" ];
           };
         }) secret.services
