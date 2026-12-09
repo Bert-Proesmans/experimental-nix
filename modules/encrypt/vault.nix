@@ -10,6 +10,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 let
@@ -98,5 +99,37 @@ in
     #
     # NOTE; The unlock waits forever on purpose: no tang server up and nobody typing is a state to sit in, not to fail.
     # The host layout sets tries=0 on the keys volume, and boot.initrd.luks.timeout (which powers off) stays unset.
+
+    # NOTE; The initrd has no logind, so a host waiting for its passphrase would ignore the power button.
+    # tiny-power-button makes the kernel tell PID 1 to power off.
+    boot.initrd.kernelModules = [ "tiny-power-button" ];
+
+    # WARN; tiny-power-button survives the switch root and keeps the button: logind never sees it (HandlePowerKey=,
+    # inhibitors). Swap it for button.
+    systemd.services.power-button-handover = {
+      # NOTE; Literal: sysinit.target and systemd-udev-trigger.service come from the upstream systemd units.
+      wantedBy = [ "sysinit.target" ];
+      before = [
+        "sysinit.target"
+        # Before coldplug, so udev binds the ACPI device to button
+        "systemd-udev-trigger.service"
+      ];
+      unitConfig = {
+        DefaultDependencies = false;
+        ConditionPathExists = "/sys/module/tiny_power_button";
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      path = [
+        pkgs.kmod # modprobe
+      ];
+      enableStrictShellChecks = true;
+      script = ''
+        modprobe --remove tiny_power_button
+        modprobe button
+      '';
+    };
   };
 }
