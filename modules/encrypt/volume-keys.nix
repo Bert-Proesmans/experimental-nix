@@ -24,6 +24,22 @@ let
         postCreateHook = lib.mkIf (isRoot config) installDataKeys;
       };
     };
+  zfs_fs =
+    { config, ... }:
+    {
+      options.key = keyOption;
+      config = lib.mkIf (config.key != null) {
+        options = {
+          encryption = lib.mkDefault "aes-256-gcm";
+          keyformat = if config.key.generate == "hex" then "hex" else "passphrase";
+          keylocation = "file://${config.key.installerPath}";
+        };
+        # NOTE; zfs-load-keys loads the key in the initrd, before seal-vault closes the keys volume.
+        postCreateHook = ''
+          zfs set keylocation=file://${keyFile config.key} ${lib.escapeShellArg config._name}
+        '';
+      };
+    };
 
   ## The keys, collected from the disko layout
   #
@@ -53,11 +69,20 @@ in
         <keysDirectory>/<name>, opens another volume during boot.
       '';
     };
+    zfsEncryptionRoots = lib.mkOption {
+      readOnly = true;
+      default = map (volume: volume._name) (lib.filter (volume: volume.type == "zfs_fs") keyed);
+      description = ''
+        The disko zfs_fs volumes with a key, as <pool>/<dataset>: the boot imports their pools and loads their keys. ZFS
+        mounts the datasets at their mountpoint property, NixOS fileSystems has no entry for them.
+      '';
+    };
   };
 
   config = {
     proesmans.encrypt.diskoExtensions = {
       "luks.nix" = luks;
+      "zfs_fs.nix" = zfs_fs;
     };
 
     assertions = [

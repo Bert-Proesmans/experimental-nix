@@ -10,7 +10,7 @@
         "passphrase"
         "hex"
       ];
-      description = "passphrase: random letters and digits, length is the number of characters. hex: random bytes as lowercase hex, length is the number of bytes.";
+      description = "passphrase: random letters and digits, length is the number of characters. hex: random bytes as lowercase hex, length is the number of bytes (ZFS keyformat=hex takes 32).";
     };
     length = lib.mkOption {
       type = lib.types.ints.positive;

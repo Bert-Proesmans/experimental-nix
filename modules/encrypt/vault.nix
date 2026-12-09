@@ -60,7 +60,8 @@ in
 
     ## Close the keys volume before the switch to the host OS
     #
-    # Every data key is used once initrd.target is reached: persistent and nix are open (initrd-fs.target).
+    # Every data key is used once initrd.target is reached: persistent and nix are open (initrd-fs.target), and
+    # zfs-load-keys loaded the ZFS keys.
     #
     # NOTE; umount and detach run directly instead of stopping units: systemd-cryptsetup@persistent requires the mount
     # (RequiresMountsFor), so stopping the mount unit would close persistent as well.
