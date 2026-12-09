@@ -1,0 +1,171 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.proesmans.services.notify;
+
+  # { success = { "<unit>" = "<channel>"; }; failure = { … }; }, from systemd.services.<name>.notify.
+  outcomes = lib.genAttrs [ "success" "failure" ] (
+    outcome:
+    lib.mapAttrs' (name: service: lib.nameValuePair "${name}.service" service.notify.${outcome}) (
+      lib.filterAttrs (_: service: service.notify.${outcome} != null) config.systemd.services
+    )
+  );
+
+  channel =
+    description:
+    lib.mkOption {
+      type = lib.types.nullOr (
+        lib.types.enum [
+          "log"
+          "alert"
+        ]
+      );
+      default = null;
+      inherit description;
+    };
+in
+{
+  options.systemd.services = lib.mkOption {
+    type = lib.types.attrsOf (
+      lib.types.submodule {
+        options.notify = {
+          success = channel ''
+            Channel that gets told when this service succeeds. A success is silent unless the run has something to say.
+
+            To say something, print a line that starts with `<5>`, e.g. `echo "<5>built 3 trees"`. systemd reads the
+            `<5>` as the importance of the line (0 is loudest, 7 is quietest; 5 is "notice") and strips it. The last
+            such line is the message. Plain lines count as 6 (info) and are not enough.
+          '';
+          failure = channel "Channel that reports a failure of this service, with the last line that the run logged.";
+        };
+      }
+    );
+  };
+
+  options.proesmans.services.notify = {
+    enable = lib.mkEnableOption "the delivery to Discord of the outcomes that `systemd.services.<name>.notify` selects";
+
+    discord.log.webhookUrlFile = lib.mkOption {
+      type = lib.types.pathWith {
+        absolute = true;
+        inStore = false;
+      };
+      example = "/run/secrets/discord-log-webhook";
+      description = "File with the Discord webhook URL of the log channel. The URL is a secret: keep the file out of the nix store.";
+    };
+
+    discord.alert.webhookUrlFile = lib.mkOption {
+      type = lib.types.pathWith {
+        absolute = true;
+        inStore = false;
+      };
+      example = "/run/secrets/discord-alert-webhook";
+      description = "As `discord.log.webhookUrlFile`, for the alert channel.";
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    assertions =
+      let
+        templates = lib.filter (lib.hasSuffix "@.service") (
+          lib.concatMap lib.attrNames (lib.attrValues outcomes)
+        );
+        # PID 1 logs a success at info. If the log level is quieter, that line is dropped and no success is ever
+        # reported. Unset means info. `systemd.log_level=` on the kernel command line overrides LogLevel=.
+        logsInfo =
+          level:
+          level == null
+          || lib.elem (toString level) [
+            "info"
+            "6"
+            "debug"
+            "7"
+          ];
+        managerLevel = config.systemd.settings.Manager.LogLevel or null;
+        storeLevel = config.services.journald.settings.Journal.MaxLevelStore or null;
+        kernelLevels = map (lib.removePrefix "systemd.log_level=") (
+          lib.filter (lib.hasPrefix "systemd.log_level=") config.boot.kernelParams
+        );
+      in
+      [
+        {
+          assertion = templates == [ ];
+          message = "systemd.services.<name>.notify on ${lib.concatStringsSep ", " templates}: PID 1 logs an outcome under the name of the instance, so a template never reports";
+        }
+        {
+          assertion = logsInfo managerLevel && lib.all logsInfo kernelLevels;
+          message = "proesmans.services.notify: PID 1 must log at info or louder (systemd.settings.Manager.LogLevel, systemd.log_level= kernel parameter), a success is logged at info";
+        }
+        {
+          assertion = logsInfo storeLevel;
+          message = "proesmans.services.notify: journald must store info entries (services.journald.settings.Journal.MaxLevelStore), a success is logged at info";
+        }
+      ];
+
+    systemd.services.notify-drain = {
+      description = "Deliver unit outcomes to Discord";
+      # Masked while nothing is reported: journalctl without filter follows the whole journal.
+      enable = outcomes.success != { } || outcomes.failure != { };
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "network-online.target" ];
+      after = [ "network-online.target" ];
+      # nushell needs $HOME; the chroot has no /etc/passwd.
+      environment.HOME = "/var/empty";
+      confinement = {
+        enable = true;
+        binSh = null;
+      };
+      serviceConfig = {
+        ExecStart = "${
+          lib.getExe (
+            pkgs.writeNushellApplication {
+              name = "notify-drain";
+              runtimeInputs = [ config.systemd.package ];
+              text = builtins.readFile ./drain.nu;
+            }
+          )
+        } ${pkgs.writeText "notify-outcomes.json" (builtins.toJSON outcomes)}";
+        Restart = "always";
+        RestartSec = "1min";
+        StateDirectory = "notify";
+        LoadCredential = [
+          "alert:${cfg.discord.alert.webhookUrlFile}"
+          "log:${cfg.discord.log.webhookUrlFile}"
+        ];
+        BindReadOnlyPaths = [
+          "-/var/log/journal"
+          "-/run/log/journal"
+          "/etc/machine-id"
+          "/etc/resolv.conf"
+          "/etc/hosts"
+          "/etc/nsswitch.conf"
+          "/etc/ssl/certs/ca-certificates.crt"
+        ];
+        RestrictAddressFamilies = [
+          "AF_INET"
+          "AF_INET6"
+          "AF_UNIX"
+        ];
+        CapabilityBoundingSet = "";
+        NoNewPrivileges = true;
+        UMask = "0077";
+        ProtectProc = "invisible";
+        ProcSubset = "pid";
+        ProtectKernelLogs = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        SystemCallArchitectures = "native";
+        SystemCallFilter = [ "@system-service" ];
+      };
+    };
+  };
+}
