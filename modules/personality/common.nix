@@ -57,6 +57,23 @@
     ])
   ];
 
+  ## SSH server
+  #
+  # Public keys only, no SFTP, no forwarding. A host that needs more overrides with mkForce.
+  services.openssh = {
+    enable = true;
+    allowSFTP = false;
+    settings = {
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+      AuthenticationMethods = "publickey";
+      AllowTcpForwarding = "no";
+      X11Forwarding = false;
+      AllowAgentForwarding = "no";
+      AllowStreamLocalForwarding = "no";
+    };
+  };
+
   ## No wifi
   #
   # NOTE; No host uses wifi. Even so, systemd-networkd looks up nl80211 (the wifi netlink family) every time it starts.
