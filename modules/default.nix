@@ -8,6 +8,7 @@
     ./facts
     ./hyper-v.nix
     ./lock-kernel-modules.nix
+    ./notify
     ./nss-resolve.nix
     ./oom.nix
     ./secrets
