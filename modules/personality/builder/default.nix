@@ -24,11 +24,22 @@
 
   proesmans.services.build-next.enable = true;
 
+  # Create or replace a value with: maintainers/deploy.nu edit-secret builder <name>
+  proesmans.secrets.discord-log-webhook = {
+    file = ./secrets/discord-log-webhook.age;
+    rotate = "Discord, server of the log channel: Server Settings > Integrations > Webhooks, delete the webhook of builder, New Webhook for the log channel, Copy Webhook URL";
+    services = [ "notify-drain" ];
+  };
+  proesmans.secrets.discord-alert-webhook = {
+    file = ./secrets/discord-alert-webhook.age;
+    rotate = "Discord, server of the alert channel: Server Settings > Integrations > Webhooks, delete the webhook of builder, New Webhook for the alert channel, Copy Webhook URL";
+    services = [ "notify-drain" ];
+  };
+
   proesmans.services.notify = {
     enable = true;
-    # TEMPORARY; the webhook files are not provisioned yet, the sops secrets replace these paths.
-    discord.log.webhookUrlFile = "/run/secrets/discord-log-webhook";
-    discord.alert.webhookUrlFile = "/run/secrets/discord-alert-webhook";
+    discord.log.webhookUrlCredential = "discord-log-webhook";
+    discord.alert.webhookUrlCredential = "discord-alert-webhook";
   };
 
   # A failed build says nothing about this host, and a reboot does not fix it.

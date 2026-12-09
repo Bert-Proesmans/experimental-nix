@@ -49,22 +49,19 @@ in
   options.proesmans.services.notify = {
     enable = lib.mkEnableOption "the delivery to Discord of the outcomes that `systemd.services.<name>.notify` selects";
 
-    discord.log.webhookUrlFile = lib.mkOption {
-      type = lib.types.pathWith {
-        absolute = true;
-        inStore = false;
-      };
-      example = "/run/secrets/discord-log-webhook";
-      description = "File with the Discord webhook URL of the log channel. The URL is a secret: keep the file out of the nix store.";
+    discord.log.webhookUrlCredential = lib.mkOption {
+      type = lib.types.strMatching "[A-Za-z0-9_-]+";
+      example = "discord-log-webhook";
+      description = ''
+        The proesmans.secrets entry (a credential) with the Discord webhook URL of the log channel. Its services list
+        notify-drain. The URL is a secret: it never reaches the nix store.
+      '';
     };
 
-    discord.alert.webhookUrlFile = lib.mkOption {
-      type = lib.types.pathWith {
-        absolute = true;
-        inStore = false;
-      };
-      example = "/run/secrets/discord-alert-webhook";
-      description = "As `discord.log.webhookUrlFile`, for the alert channel.";
+    discord.alert.webhookUrlCredential = lib.mkOption {
+      type = lib.types.strMatching "[A-Za-z0-9_-]+";
+      example = "discord-alert-webhook";
+      description = "As `discord.log.webhookUrlCredential`, for the alert channel.";
     };
   };
 
@@ -104,7 +101,17 @@ in
           assertion = logsInfo storeLevel;
           message = "proesmans.services.notify: journald must store info entries (services.journald.settings.Journal.MaxLevelStore), a success is logged at info";
         }
-      ];
+      ]
+      ++ map
+        (name: {
+          assertion =
+            config.proesmans.secrets ? ${name} && lib.elem "notify-drain" config.proesmans.secrets.${name}.services;
+          message = "proesmans.services.notify: ${name} must be a proesmans.secrets entry whose services include notify-drain";
+        })
+        [
+          cfg.discord.log.webhookUrlCredential
+          cfg.discord.alert.webhookUrlCredential
+        ];
 
     systemd.services.notify-drain = {
       description = "Deliver unit outcomes to Discord";
@@ -128,14 +135,10 @@ in
               text = builtins.readFile ./drain.nu;
             }
           )
-        } ${pkgs.writeText "notify-outcomes.json" (builtins.toJSON outcomes)}";
+        } ${pkgs.writeText "notify-outcomes.json" (builtins.toJSON outcomes)} ${cfg.discord.log.webhookUrlCredential} ${cfg.discord.alert.webhookUrlCredential}";
         Restart = "always";
         RestartSec = "1min";
         StateDirectory = "notify";
-        LoadCredential = [
-          "alert:${cfg.discord.alert.webhookUrlFile}"
-          "log:${cfg.discord.log.webhookUrlFile}"
-        ];
         BindReadOnlyPaths = [
           "-/var/log/journal"
           "-/run/log/journal"

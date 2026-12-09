@@ -1,6 +1,8 @@
 domain = "alpha.proesmans.eu"
 # No LUKS in filesystems.nix.
 encrypted = false
+# The credentials of builder are sealed to it (Hyper-V vTPM).
+tpm = true
 
 [services.ssh]
 port = 22

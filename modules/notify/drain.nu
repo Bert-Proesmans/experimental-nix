@@ -13,6 +13,8 @@ const outcomes = {
 # Post to Discord when a watched service finishes.
 def main [
     reported: path # JSON file: { success: { <unit>: <channel> }, failure: { <unit>: <channel> } }
+    log_credential: string # The credential with the webhook URL of the log channel
+    alert_credential: string # The credential with the webhook URL of the alert channel
     --max-age: duration = 6hr # Without a cursor, outcomes older than this are not delivered
 ] {
     let reported = open $reported
@@ -23,8 +25,8 @@ def main [
         [$"--since=@((date now) - $max_age | format date '%s')"]
     }
     let urls = {
-        alert: (open --raw ($env.CREDENTIALS_DIRECTORY | path join "alert") | str trim)
-        log: (open --raw ($env.CREDENTIALS_DIRECTORY | path join "log") | str trim)
+        alert: (open --raw ($env.CREDENTIALS_DIRECTORY | path join $alert_credential) | str trim)
+        log: (open --raw ($env.CREDENTIALS_DIRECTORY | path join $log_credential) | str trim)
     }
 
     # One group of matches per outcome, with "+" between groups. _PID=1 is set by journald, not by the writer, so only
