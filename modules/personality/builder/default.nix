@@ -2,7 +2,6 @@
   imports = [
     ./hardware-configuration.nix
     ./filesystems.nix
-    ./build-next.nix
   ];
 
   system.stateVersion = "26.05";
@@ -19,6 +18,15 @@
       AllowStreamLocalForwarding = "no";
       X11Forwarding = false;
     };
+  };
+
+  proesmans.services.build-next.enable = true;
+
+  proesmans.services.notify = {
+    enable = true;
+    # TEMPORARY; the webhook files are not provisioned yet, the sops secrets replace these paths.
+    discord.log.webhookUrlFile = "/run/secrets/discord-log-webhook";
+    discord.alert.webhookUrlFile = "/run/secrets/discord-alert-webhook";
   };
 
   # nix-build evaluates ci.nix in this unit, outside the cgroup of the nix-daemon that runs the builds.

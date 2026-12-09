@@ -1,5 +1,6 @@
 {
   imports = [
+    ./build-next
     ./deploy-user
     ./dnssd
     ./hosts
