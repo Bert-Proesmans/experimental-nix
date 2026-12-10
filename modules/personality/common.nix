@@ -82,6 +82,9 @@
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIVIC02vnjFyL+I4RHfvIGNtOgJMe769VTF1VR4EB3ZB";
   };
 
+  # No ssh listeners on VSOCK; skipping the generator is the only way to stop it creating them.
+  systemd.generators.systemd-ssh-generator = lib.mkDefault "/dev/null";
+
   # --- locale (Belgium) ---
   # Force be-latin keymap (= BE-AZERTY-ISO)
   services.xserver.xkb.layout = lib.mkDefault "be";
