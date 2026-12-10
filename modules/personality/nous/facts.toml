@@ -6,3 +6,8 @@ encrypted = false
 port = 22
 scheme = "ssh"
 mdns = "_ssh._tcp"
+
+# WARN; no authentication (services.code-server.auth = "none"): assumes the host sits on an isolated network.
+[services.code-server]
+port = 4444
+scheme = "http"

@@ -30,8 +30,8 @@
   ];
 
   users.users.bert-proesmans = {
-    # Keeps the user the owner of its preserved files (~/.config, ~/.local) across boots: they store a numeric uid,
-    # and /var/lib/nixos, which remembers the allocated uids, is not persisted.
+    # Pinned: a numeric uid stored on persistent storage only keeps its owner if the uid does not change. Nothing of
+    # this user is persisted today; /var/lib/nixos, which remembers allocated uids, is not persisted either.
     uid = 1000;
     extraGroups = [
       "kvm"
@@ -41,14 +41,13 @@
   users.groups.coders = { };
 
   # --- ephemeral ---
-  fileSystems."/persistent".neededForBoot = true;
   # /etc, and with it /etc/passwd, is rebuilt at every boot, so users are only what this configuration says.
   users.mutableUsers = false;
 
   # "uninitialized" makes systemd generate an id on the first boot; systemd-machine-id-commit then persists it.
   # REF; https://nix-community.github.io/preservation/examples.html
   boot.initrd.systemd.tmpfiles.settings.preservation."/sysroot/persistent/etc/machine-id".f = {
-    argument = "uninitialized";
+    argument = "uninitialized\n";
   };
   # The transient id is mounted on the symlink target, not on /etc/machine-id. "" resets all conditions.
   systemd.services.systemd-machine-id-commit = {
@@ -62,73 +61,26 @@
     ];
   };
 
-  # Entries with inInitrd are set up in the initrd, the others in stage 2 where user names resolve.
+  # Only the identity of the host survives a reboot: its machine id and its ssh host keys.
+  # Entries with inInitrd are set up in the initrd, the others in stage 2.
   preservation = {
     enable = true;
-    preserveAt."/persistent" = {
-      # sshd-keygen writes a missing host key through its symlink.
-      files = [
-        {
-          file = "/etc/machine-id";
-          inInitrd = true;
-          how = "symlink";
-          configureParent = true;
-        }
-      ]
-      ++ map (key: {
-        file = key.path;
+    preserveAt."/persistent".files = [
+      {
+        file = "/etc/machine-id";
+        inInitrd = true;
         how = "symlink";
         configureParent = true;
-      }) config.services.openssh.hostKeys;
-      users.bert-proesmans.directories = [
-        {
-          directory = ".config";
-          mode = "0700";
-        }
-        {
-          directory = ".local";
-          mode = "0700";
-        }
-      ];
-    };
-  };
-
-  # --- limits ---
-  # 8 GiB of RAM (hardware-configuration.nix). ASSUMPTION; zram compresses 2:1.
-  # zram of 50% uncompressed takes at most 25% of the RAM; RAM and a full zram hold 125% uncompressed.
-  zramSwap.memoryPercent = 50;
-  # oomd kills once RAM and swap are both 70% used; zram then takes 17.5% of the RAM.
-  systemd.oomd.settings.OOM.SwapUsedLimit = "70%";
-  # Caps, uncompressed: / 35% (filesystems.nix), /tmp 10%, /dev/shm 5%, /run 5%, nix-daemon 45% + 10% swap = 110%.
-  # The tmpfs caps (55%) stay below the 70% kill point.
-  # TEMPORARY; the caps should add up to at most 100%.
-
-  systemd.services.nix-daemon.serviceConfig = {
-    MemoryHigh = "40%";
-    MemoryMax = "45%";
-    MemorySwapMax = "10%";
-  };
-
-  services.journald.settings.Journal = {
-    Storage = "volatile";
-    RuntimeMaxUse = "256M";
-    RuntimeMaxFileSize = "32M";
-    MaxFileSec = "1day";
-    MaxRetentionSec = "3day";
-    RuntimeKeepFree = "128M";
-  };
-
-  systemd.coredump.settings.Coredump.Storage = "none";
-
-  boot.tmp.useTmpfs = true;
-  boot.tmp.tmpfsSize = "10%";
-  boot.devShmSize = "5%";
-  # Journal 256M + RuntimeKeepFree 128M fit in 5% (410M).
-  boot.runSize = "5%";
-
-  nix.settings = {
-    min-free = 2 * 1024 * 1024 * 1024;
-    max-free = 10 * 1024 * 1024 * 1024;
+        # D-Bus breaks if this symlink points to nothing.
+        createLinkTarget = true;
+      }
+    ]
+    # sshd-keygen writes a missing host key through its symlink.
+    ++ map (key: {
+      file = key.path;
+      how = "symlink";
+      configureParent = true;
+    }) config.services.openssh.hostKeys;
   };
 
   services.openssh = {
@@ -146,6 +98,31 @@
       AllowStreamLocalForwarding = "no";
       X11Forwarding = false;
     };
+  };
+
+  # Remote development in the browser. The port is opened through facts.toml.
+  # WARN; no authentication; assumes the host sits on an isolated network.
+  services.code-server = {
+    enable = true;
+    host = "0.0.0.0";
+    port = 4444;
+    auth = "none";
+    disableTelemetry = true;
+    disableUpdateCheck = true;
+    extraGroups = [ config.users.groups.coders.name ];
+
+    package = pkgs.vscode-with-extensions.override {
+      # The upstream release binary: nixpkgs' code-server is not cached by Hydra (2026-10).
+      vscode = pkgs.callPackage ./code-server-bin.nix { };
+      vscodeExtensions = [
+        pkgs.vscode-extensions.jnoortheen.nix-ide
+        pkgs.vscode-extensions.rust-lang.rust-analyzer
+        pkgs.vscode-extensions.thenuprojectcontributors.vscode-nushell-lang
+      ];
+    };
+
+    # The nushell extension runs its language server as `nu --lsp`.
+    extraPackages = [ pkgs.nushell ];
   };
 
   # Shared code in /srv/projects: new files keep the directory's group (setgid) and get a default ACL.
@@ -203,14 +180,15 @@
       '';
     })
     pkgs.nushell
-    pkgs.nil
-    pkgs.nixfmt
-    pkgs.clang-tools
+    pkgs.nil # Nix LSP
+    pkgs.nixfmt # nixfmt
+    pkgs.clang-tools # clangd (LSP)
     (pkgs.python3.withPackages (p: [ p.virtualenv ]))
+    # rust development tools
     pkgs.rustc
     pkgs.cargo
     pkgs.rustfmt
     pkgs.clippy
-    pkgs.rust-analyzer
+    pkgs.rust-analyzer # Rust LSP
   ];
 }

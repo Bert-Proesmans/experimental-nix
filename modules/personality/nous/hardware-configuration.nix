@@ -22,14 +22,42 @@
   boot.loader.efi.canTouchEfiVariables = false;
   boot.loader.efi.efiSysMountPoint = "/boot";
 
-  # nous must not write (much) to persistent storage, so no disk swap: anonymous memory, like the tmpfs root, stays
-  # in RAM. zram is then the only swap device, so it cannot clog with cold pages ahead of a disk swap (LRU inversion).
-  zramSwap.enable = true;
-  # The kernel leaves zswap off (CONFIG_ZSWAP_DEFAULT_ON unset); in front of zram it would compress every page twice.
-  boot.kernelParams = [ "zswap.enabled=0" ];
-  # zram pages have no locality, so reading ahead 8 pages per swap fault only pollutes the swap cache.
-  boot.kernel.sysctl."vm.page-cluster" = 0;
-
   # Reclaim freed blocks on the (dynamic) VHDX.
   services.fstrim.enable = true;
+
+  # --- limits ---
+  # 8 GiB of RAM (header), no swap: tmpfs content and anonymous memory stay in RAM.
+  # Caps: / 50% uncompressed on zram (filesystems.nix), /tmp 10%, /dev/shm 5%, /run 5%, nix-daemon 45%.
+  # Total: 82% of the RAM when zstd compresses the root 3:1 (best case, 17% of the RAM), 115% when it does not compress.
+  systemd.services.nix-daemon.serviceConfig = {
+    MemoryHigh = "40%";
+    MemoryMax = "45%";
+  };
+
+  # IO accounting is the one systemd leaves off; memory and tasks accounting are on by default.
+  systemd.settings.Manager.DefaultIOAccounting = true;
+
+  services.journald.settings.Journal = {
+    Storage = "volatile";
+    RuntimeMaxUse = "256M";
+    RuntimeMaxFileSize = "32M";
+    MaxFileSec = "1day";
+    MaxRetentionSec = "3day";
+    RuntimeKeepFree = "128M";
+  };
+
+  systemd.coredump.settings.Coredump.Storage = "none";
+
+  boot.tmp.useTmpfs = true;
+  boot.tmp.tmpfsSize = "10%";
+  boot.devShmSize = "5%";
+  # Journal 256M + RuntimeKeepFree 128M fit in 5% (410M).
+  boot.runSize = "5%";
+
+  nix.settings = {
+    max-jobs = 2;
+    # Garbage collect when the store has less than 2 GiB free, until 10 GiB are free.
+    min-free = 2 * 1024 * 1024 * 1024;
+    max-free = 10 * 1024 * 1024 * 1024;
+  };
 }

@@ -1,16 +1,46 @@
+{ pkgs, ... }:
 {
-  # The root is a tmpfs: every boot starts from the configuration alone. What survives lives on /persistent
-  # (default.nix lists it) and on the Nix store.
-  # Plain ext4 on one virtual disk, the host already caches and checksums the VHDX. No ZFS: its ARC would compete with
-  # the guest page cache for RAM.
-  disko.devices.nodev."/" = {
-    fsType = "tmpfs";
-    mountOptions = [
-      # Share of the memory budget (default.nix, limits).
-      "size=35%"
-      "mode=755"
+  # The root is ext4 on a zram device, every boot starts from the configuration alone.
+  boot.initrd.kernelModules = [ "zram" ];
+
+  boot.initrd.systemd.services.init-zram-root = {
+    description = "Initialize ZRAM Root Device";
+    wantedBy = [ "initrd-root-device.target" ];
+    requires = [ "dev-zram0.device" ];
+    after = [ "dev-zram0.device" ];
+    before = [
+      "sysroot.mount"
+      "shutdown.target"
     ];
+    conflicts = [
+      "initrd-switch-root.target"
+      "shutdown.target"
+    ];
+    unitConfig.DefaultDependencies = false;
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      TimeoutStartSec = "15";
+      UMask = "0077";
+    };
+    # Disk size: 50% of the RAM, uncompressed.
+    # The first line of /proc/meminfo is MemTotal, in KiB.
+    script = ''
+      echo zstd > /sys/block/zram0/comp_algorithm
+      read -r _ total_kb _ < /proc/meminfo
+      echo $(( total_kb * 512 )) > /sys/block/zram0/disksize
+      ${pkgs.e2fsprogs}/bin/mkfs.ext4 -F -L root -O ^has_journal /dev/zram0
+    '';
   };
+
+  fileSystems."/" = {
+    device = "/dev/zram0";
+    fsType = "ext4";
+    # Freed blocks go back to zram, and with them the RAM that held them.
+    options = [ "discard" ];
+    noCheck = true;
+  };
+  fileSystems."/persistent".neededForBoot = true;
 
   disko.devices.disk.main = {
     type = "disk";
@@ -38,7 +68,7 @@
 
       partitions.persistent = {
         name = "persistent";
-        size = "4G";
+        size = "1G";
         content = {
           type = "filesystem";
           format = "ext4";
