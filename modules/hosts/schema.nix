@@ -51,6 +51,15 @@ let
             reaches its services, like initrd-ssh, whatever this says.
           '';
         };
+        allow = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          example = [ "192.168.1.0/24" ];
+          description = ''
+            The networks (CIDR) the clients of the service come from, for a service that filters by address: tang admits
+            them on top of loopback and link-local IPv6 (proesmans.unlock.allow).
+          '';
+        };
         uri = mkOption {
           type = types.nullOr types.str;
           readOnly = true;
@@ -76,6 +85,12 @@ let
         domain = mkOption {
           type = types.str;
           example = "home.arpa";
+          description = ''
+            The DNS domain of the host.
+            It also groups hosts for unlocking: an encrypted host asks the other hosts of its domain for the key of its
+            disks, never hosts of another domain (proesmans.unlock).
+            Only hosts that run tang (a services.tang fact) help, and only once their tangThumbprint is known.
+          '';
         };
         fqdn = mkOption {
           type = types.str;
@@ -86,20 +101,14 @@ let
         address = mkOption {
           type = types.str;
           default = config.fqdn;
-          example = "sn0000.vcn0000.oraclevcn.com";
+          example = "beta.local";
           description = ''
-            How other hosts reach this host, in the uri of its services: a DNS name or an IP address. The default is the
-            fqdn; set it where that name does not resolve for the peers (the initrd of a peer resolves through DHCP and
-            DNS only, no mDNS, no /etc/hosts).
-          '';
-        };
-        site = mkOption {
-          type = types.nullOr (types.strMatching "[a-z][a-z0-9-]*");
-          default = null;
-          example = "home";
-          description = ''
-            The network that the host lives on, an unlock group: an encrypted host unlocks from the booted tang servers
-            of the other hosts with the same site (proesmans.unlock), and from no other. Null for a host that has no peers.
+            The name or number other hosts use to reach this host. The uri of its services is built from it.
+            A DNS name, an mDNS name (<hostname>.local) or an IPv4 address. Not an IPv6 address: the uri would lack the
+            brackets around it.
+            By default the fqdn, which works when the DNS server from DHCP knows the host (an OCI VCN does).
+            Set it when the other hosts can't find that name. A peer that is still unlocking (in its initrd) only has DNS and
+            mDNS, no /etc/hosts.
           '';
         };
         deploy = mkOption {
@@ -121,7 +130,13 @@ let
         encrypted = mkOption {
           type = types.bool;
           default = false;
-          description = "Whether the root and the Nix store are on LUKS volumes that unlock over the network, see proesmans.unlock. Needs the disk layout (disko, luks) and a site.";
+          description = ''
+            Whether the disks (the root and the Nix store) are locked with LUKS and unlock over the network, see
+            proesmans.unlock.
+            The host needs a LUKS disk layout (disko, luks) and a services.initrd-ssh fact, else the build fails.
+            At boot it asks the tang servers of its domain for the key: a peer with a tang fact and a tangThumbprint.
+            Without such a peer nobody answers, and someone types the recovery passphrase over initrd-ssh.
+          '';
         };
         nics = mkOption {
           default = { };
@@ -163,6 +178,15 @@ let
             The fingerprint of the tang key of this host, so peers know they talk to the real tang server.
             Generated, see discovered.json: deploy-host makes or reads the key and records its fingerprint.
             Peers lock their disks to it when they bind. While it is null, the other hosts leave this host out.
+          '';
+        };
+        initrdSshPublicKeys = mkOption {
+          type = types.listOf (types.strMatching "[a-z0-9@.-]+ [A-Za-z0-9+/]+=*");
+          default = [ ];
+          example = [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI…" ];
+          description = ''
+            The public host keys of the SSH server in the initrd of this host, where the recovery passphrase is typed.
+            Generated, see discovered.json: deploy-host derives them from the private keys on the host.
           '';
         };
         services = mkOption {

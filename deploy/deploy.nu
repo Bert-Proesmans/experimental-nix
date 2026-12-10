@@ -119,6 +119,7 @@ def main [
     }
     if $unlock != null {
         bind-volumes $host $target $IN_INSTALLER $unlock.recovery
+        record-initrd-keys $host $target $IN_INSTALLER
     }
     discover $host $target
     if $no_reboot {
@@ -170,7 +171,8 @@ def "main discover" [
 
 # Register the tang servers in the LAN as a LUKS keyslot of a running encrypted host, so they can decrypt its volumes after
 # a reboot. Replaces the keyslot it had: run it again when the tang servers change. A tang server whose thumbprint is not
-# recorded yet is left out and reported. Nothing is committed.
+# recorded yet is left out and reported. Records the public initrd SSH host keys in discovered.json.
+# Nothing is committed.
 # Asks for your age master secret key: the recovery passphrase authorizes the change of the LUKS header.
 @example "Register the tang servers for beta" "deploy-host unlock beta bert-proesmans@beta.local"
 def "main unlock" [
@@ -184,6 +186,7 @@ def "main unlock" [
     ssh-login $target
     ensure-master
     bind-volumes $host $target $ON_HOST (luks-recovery $host)
+    record-initrd-keys $host $target $ON_HOST
 }
 
 # Make the tang keys of a running host and record their thumbprint in discovered.json, which the other hosts check when they
@@ -602,6 +605,17 @@ def arm-tang [host: string, target: string, place: record] {
     }
     record-discovered $host { tangThumbprint: $thumbprint }
     print $"Recorded the tang thumbprint of ($host): commit discovered.json, and run `deploy-host unlock` for the other hosts"
+}
+
+# Record the public halves of the initrd SSH host keys in discovered.json, to check the host key when typing the recovery
+# passphrase. Derived from the private keys at their path in the installed root.
+def record-initrd-keys [host: string, target: string, place: record] {
+    let keys = (unlock-config $host).initrdSshHostKeys | each {|key|
+        # "<type> <base64> <comment>": the comment is left out.
+        remote $target ...$place.prefix $"($place.bin)/ssh-keygen" -y -f $key.path | str trim | split row " " | first 2 | str join " "
+    }
+    record-discovered $host { initrdSshPublicKeys: $keys }
+    print $"Recorded the initrd SSH host keys of ($host): commit discovered.json"
 }
 
 # Register the tang servers in the LAN as a LUKS keyslot of every volume of the host, so they can decrypt it after a reboot:
