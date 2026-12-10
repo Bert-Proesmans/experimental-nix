@@ -12,6 +12,7 @@ in
   beta = toplevel ./beta.nix;
   devlin = toplevel ./devlin.nix;
   builder = toplevel ./builder.nix;
+  nous = toplevel ./nous.nix;
   bootstrap = toplevel ./bootstrap.nix;
   # Not a host: the provisioning script, built so that CI runs its nu-check and lint.
   deploy = import ./deploy { inherit inputs; };

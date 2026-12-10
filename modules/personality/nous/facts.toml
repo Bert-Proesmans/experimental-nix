@@ -1,0 +1,8 @@
+domain = "alpha.proesmans.eu"
+# Like builder: no LUKS and no tang, so it serves no tang and takes no peers (modules/unlock).
+encrypted = false
+
+[services.ssh]
+port = 22
+scheme = "ssh"
+mdns = "_ssh._tcp"
