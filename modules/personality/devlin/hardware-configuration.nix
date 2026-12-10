@@ -23,8 +23,9 @@
 
   # No physical hardware, so no firmware blobs are required.
 
-  # Compressed RAM swap; faster than disk-backed swap and does not need a swap partition.
-  zramSwap.enable = true;
+  # Compressed cache in front of the swap partition (filesystems.nix); its shrinker moves cold pages on to the disk.
+  # The module leaves out zswap.zpool on kernel 6.18+, which only has zsmalloc.
+  boot.zswap.enable = true;
 
   # Reclaim freed blocks on the (dynamic) VHDX.
   services.fstrim.enable = true;

@@ -6,7 +6,10 @@
   ...
 }:
 {
-  imports = [ ./nss-resolve.nix ];
+  imports = [
+    ./nss-resolve.nix
+    ./oom.nix
+  ];
 
   # --- sudo ---
   security.sudo-rs = {

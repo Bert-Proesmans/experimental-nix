@@ -15,6 +15,12 @@
 
   system.stateVersion = "26.05";
 
+  # Interactive host: leave room for the editor and the shell next to a build.
+  systemd.services.nix-daemon.serviceConfig = {
+    MemoryHigh = "50%";
+    MemoryMax = "70%";
+  };
+
   # The system nixpkgs (nixos, release 26.11, same as the home-manager branch) and the per-user profile instead of
   # ~/.nix-profile.
   home-manager.useGlobalPkgs = true;

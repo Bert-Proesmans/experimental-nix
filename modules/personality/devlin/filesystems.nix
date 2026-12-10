@@ -44,6 +44,21 @@
         };
       };
 
+      # Backing store of zswap (hardware-configuration.nix). Not encrypted, like the rest of the disk.
+      # ASSUMPTION; 8 GiB of RAM. Nothing hibernates, so swap need not hold all of RAM.
+      # CONSTRAINT; zswap takes a swap slot for every page it stores, also for pages that never reach the disk. So 4G
+      # caps what zswap and disk hold together at 4 GiB of uncompressed pages; at ~3:1 that is ~1.3 GiB of zswap pool,
+      # below its cap (boot.zswap.maxPoolPercent, 25% = 2 GiB). Grow this partition before raising that cap.
+      partitions.swap = {
+        name = "swap";
+        size = "4G";
+        content = {
+          type = "swap";
+          # Discard freed slots so the dynamic VHDX can shrink.
+          discardPolicy = "both";
+        };
+      };
+
       # Nix store; grows with every build, so it gets the remaining space and can be wiped without losing state.
       partitions.nix = {
         name = "nix";
