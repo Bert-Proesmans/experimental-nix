@@ -45,7 +45,7 @@
       };
 
       # Backing store of zswap (hardware-configuration.nix). Not encrypted, like the rest of the disk.
-      # ASSUMPTION; 8 GiB of RAM. Nothing hibernates, so swap need not hold all of RAM.
+      # Half of the RAM (hardware-configuration.nix); nothing hibernates, so swap need not hold all of it.
       # CONSTRAINT; zswap takes a swap slot for every page it stores, also for pages that never reach the disk. So 4G
       # caps what zswap and disk hold together at 4 GiB of uncompressed pages; at ~3:1 that is ~1.3 GiB of zswap pool,
       # below its cap (boot.zswap.maxPoolPercent, 25% = 2 GiB). Grow this partition before raising that cap.

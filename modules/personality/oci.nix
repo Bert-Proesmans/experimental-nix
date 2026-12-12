@@ -39,7 +39,7 @@ in
   # The E2.1.Micro has 1 GB of RAM, too little for the initrd (clevis, sshd) and the system without compressed swap.
   zramSwap.enable = true;
 
-  # ASSUMPTION; the boot volume is 47 GB, the default of the Always Free shapes.
+  # The Nix store takes the rest of the boot volume; its size is in the hardware-configuration.nix of each host.
   disko.devices.disk.main = {
     type = "disk";
     device = "/dev/sda";
