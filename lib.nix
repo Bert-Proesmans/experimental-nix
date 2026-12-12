@@ -1,40 +1,39 @@
 { inputs }:
-# SEEALSO; https://noogle.dev
-(import (inputs.nixos + "/lib")).extend (
-  final: _prev:
-  let
-    # Makes our package functions available as pkgs.<name>. Part of every nixosSystem.
-    overlayModule = {
-      nixpkgs.overlays = [
-        (pkgs: _: {
-          writeNushellApplication = pkgs.callPackage final.build-support.writeNushellApplication { };
-        })
-      ];
+# Merging with lib.extend is discouraged upstream, see nixpkgs-upstream lib/default.nix.
+let
+  packagesOverlay = pkgs: _: {
+    writeNushellApplication = pkgs.callPackage ./write-nushell-application.nix { };
+  };
+
+  # NOTE; Overlays at initial construction time of 'pkgs' (aka nixpkgs evaluation) do not impact evaluation time, but
+  # every overlay added on top requires a complete re-evaluation!
+  # Here I'm trying to be clever and only inject if strictly necessary.
+  overlayModule =
+    {
+      config,
+      lib,
+      options,
+      ...
+    }:
+    {
+      nixpkgs.overlays = lib.mkIf (
+        options.nixpkgs.pkgs.isDefined -> !(config.nixpkgs.pkgs ? writeNushellApplication)
+      ) [ packagesOverlay ];
     };
-  in
-  {
-    # WARN; Extend by namespacing additional functionality to not clobber symbols used by upstream/downstream code!
+in
+{
+  inherit packagesOverlay;
 
-    # Includes runTest and evalModules helpers.
-    nixos = import (inputs.nixos + "/nixos/lib") { lib = final; };
+  # lib.nixosSystem of the nixpkgs flake, for a non-flake checkout.
+  nixosSystem =
+    args:
+    import (inputs.nixos + "/nixos/lib/eval-config.nix") (
+      args
+      // {
+        system = null; # Deprecated
+        pkgs = null; # Deprecated
 
-    # Package functions, to be instantiated with callPackage.
-    build-support = {
-      writeNushellApplication = import ./write-nushell-application.nix;
-    };
-
-    # Intentionally shadows the upstream nixosSystem function.
-    nixosSystem =
-      newArgs:
-      import (inputs.nixos + "/nixos/lib/eval-config.nix") (
-        newArgs
-        // {
-          lib = final;
-          system = null; # Deprecated
-          pkgs = null; # Deprecated
-
-          modules = [ overlayModule ] ++ (newArgs.modules or [ ]);
-        }
-      );
-  }
-)
+        modules = [ overlayModule ] ++ (args.modules or [ ]);
+      }
+    );
+}

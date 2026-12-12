@@ -14,7 +14,7 @@
   # --- sudo ---
   security.sudo-rs = {
     enable = true;
-    execWheelOnly = true;
+    # Not execWheelOnly: deploy-user (modules/deploy-user) is not in wheel and runs its helpers through sudo.
     wheelNeedsPassword = false;
   };
 
