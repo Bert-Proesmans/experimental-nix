@@ -1,6 +1,4 @@
 { ... }:
 {
-  imports = [ ../../oci/oci-hardware.nix ];
-
-  nixpkgs.hostPlatform = "aarch64-linux";
+  imports = [ ./hardware-configuration.nix ];
 }

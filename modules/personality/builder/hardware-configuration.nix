@@ -1,8 +1,10 @@
+# Hyper-V generation 2 VM, Secure Boot off.
+# - CPU: 8 vCPU, nested virtualization on
+# - RAM: 16 GiB, Dynamic Memory off
+# - Disk: 40 GB
 { ... }:
 {
   nixpkgs.hostPlatform = "x86_64-linux";
-  # Generation 2 Hyper-V virtual machine (UEFI, SCSI disks, synthetic NIC).
-  # Hyper-V VM settings: Secure Boot off, Dynamic Memory off for predictable build performance, Nested virtualization (ExposeVirtualizationExtensions) on.
   virtualisation.hypervGuest.enable = true;
 
   # Paravirtual storage (hv_storvsc) and network (hv_netvsc) come from the hypervGuest module.
