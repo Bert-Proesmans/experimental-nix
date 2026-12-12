@@ -5,6 +5,14 @@
   pkgs,
   ...
 }:
+let
+  # Agents change fast: take them from the unstable nixpkgs input, the rest of the system stays on the stable one.
+  # Not an overlay: nixpkgs.overlays re-evaluate all of stable nixpkgs for this host, for two leaf packages.
+  latest = import inputs.nixpkgs {
+    localSystem.system = pkgs.stdenv.hostPlatform.system;
+    config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "claude-code" ];
+  };
+in
 {
   imports = [
     ./hardware-configuration.nix
@@ -12,22 +20,6 @@
   ];
 
   system.stateVersion = "26.05";
-
-  # Agents change fast: take them from the unstable nixpkgs input, the rest of the system stays on the stable one.
-  nixpkgs.overlays = [
-    (
-      final: _prev:
-      let
-        latest = import inputs.nixpkgs {
-          localSystem.system = final.stdenv.hostPlatform.system;
-          config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "claude-code" ];
-        };
-      in
-      {
-        inherit (latest) claude-code omp;
-      }
-    )
-  ];
 
   users.users.bert-proesmans = {
     # Pinned: a numeric uid stored on persistent storage only keeps its owner if the uid does not change. Nothing of
@@ -163,8 +155,8 @@
     (pkgs.symlinkJoin {
       name = "agents-wrapped";
       paths = [
-        pkgs.claude-code
-        pkgs.omp
+        latest.claude-code
+        latest.omp
       ];
       nativeBuildInputs = [ pkgs.makeShellWrapper ];
       # WARN; '--set' would expand $HOME at build time (/homeless-shelter). '--run' expands it at runtime.
