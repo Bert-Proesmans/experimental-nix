@@ -61,8 +61,10 @@
     ];
   };
 
-  # Only the identity of the host survives a reboot: its machine id and its ssh host keys.
+  # Only the identity of the host survives a reboot: its machine id and its ssh host keys. deploy.nu writes them below
+  # stateRoot.
   # Entries with inInitrd are set up in the initrd, the others in stage 2.
+  proesmans.deploy.stateRoot = "/persistent";
   preservation = {
     enable = true;
     preserveAt."/persistent".files = [

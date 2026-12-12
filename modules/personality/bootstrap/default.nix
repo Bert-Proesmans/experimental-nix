@@ -31,13 +31,26 @@
   # The installer profile enables NetworkManager; common.nix uses networkd.
   networking.networkmanager.enable = lib.mkForce false;
 
+  # The operator logs in as nixos, the account of the installer.
   users.users.nixos.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOs8kDMMm/QFeELt79EG9akdfX7dlfRuTezwVEqbPsM bert@B-PC"
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILEeQ/KEIWbUKBc4bhZBUHsBB0yJVZmBuln8oSVrtcA5 bert@B-PC"
   ];
-
-  # The installer profile enables classic sudo next to the sudo-rs of common.nix.
-  security.sudo.enable = false;
+  # deploy.nu and nixos-anywhere run sudo non-interactively as nixos.
+  security.sudo-rs.extraRules = [
+    {
+      users = [ "nixos" ];
+      commands = [
+        {
+          command = "ALL";
+          options = [
+            "NOPASSWD"
+            "SETENV"
+          ];
+        }
+      ];
+    }
+  ];
 
   isoImage.squashfsCompression = "zstd -Xcompression-level 15";
   documentation.enable = lib.mkForce false;
