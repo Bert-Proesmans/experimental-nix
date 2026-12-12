@@ -27,6 +27,19 @@
   # The module leaves out zswap.zpool on kernel 6.18+, which only has zsmalloc.
   boot.zswap.enable = true;
 
+  # Root, /nix and swap share one VHDX.
+  # ASSUMPTION; starting points, not measured. Check with vmstat 1, /proc/pressure/memory and /sys/kernel/debug/zswap/.
+  boot.kernel.sysctl = {
+    # Swap and file IO cost the same on the shared disk. zswap hits are cheaper still; raise towards 133 only if they
+    # dominate.
+    "vm.swappiness" = 100;
+    # No swap readahead: zswap decompresses per page, and the disk has no seek penalty to amortise.
+    "vm.page-cluster" = 0;
+    # Absolute caps instead of 10%/20% of available memory, so a store write-out cannot queue ahead of swap IO.
+    "vm.dirty_background_bytes" = 256 * 1024 * 1024;
+    "vm.dirty_bytes" = 1024 * 1024 * 1024;
+  };
+
   # Reclaim freed blocks on the (dynamic) VHDX.
   services.fstrim.enable = true;
 }

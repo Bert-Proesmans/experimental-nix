@@ -20,4 +20,11 @@
       X11Forwarding = false;
     };
   };
+
+  # nix-build evaluates ci.nix in this unit, outside the cgroup of the nix-daemon that runs the builds.
+  # ASSUMPTION; the limits are not measured. Check with systemctl show build-next -p MemoryPeak.
+  systemd.services.build-next.serviceConfig = {
+    MemoryHigh = "40%";
+    MemoryMax = "50%";
+  };
 }
