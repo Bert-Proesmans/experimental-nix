@@ -1,8 +1,19 @@
 domain = "alpha.proesmans.eu"
-# No LUKS in filesystems.nix.
-encrypted = false
+encrypted = true
 
 [services.ssh]
 port = 22
 scheme = "ssh"
 mdns = "_ssh._tcp"
+
+# Armed by deploy.nu; the thumbprint is in discovered.json.
+[services.tang]
+port = 7654
+scheme = "http"
+# PLACEHOLDER; the home LAN, where the clients of this tang server come from.
+allow = ["192.168.0.0/16"]
+
+# Where the recovery passphrase is typed after every host of the domain was down (modules/unlock/client.nix).
+[services.initrd-ssh]
+port = 2222
+exposure = "local"

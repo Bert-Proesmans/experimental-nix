@@ -1,4 +1,22 @@
+{ config, lib, ... }:
+let
+  luks = import ../../unlock/luks.nix;
+  pool = config.proesmans.unlock.zfsPool;
+  zfsKey = {
+    name = "zfs-key";
+    role = "data";
+    generate = "hex";
+    length = 32;
+    installerPath = "/tmp/zfs-key";
+    rootPath = "/var/lib/zfs-keys/data.key";
+  };
+in
 {
+  proesmans.unlock.volumeKeys = [ zfsKey ];
+
+  # Root and the Nix store are LUKS volumes like on the other hosts (modules/unlock). ZFS only holds the data that
+  # `zfs send --raw` ships: it is encrypted natively, so the receiver never sees plaintext.
+
   # Required by ZFS; must be unique per host (8 hex digits).
   # Generate using: openssl rand -hex 4
   networking.hostId = "d918f084";
@@ -25,18 +43,51 @@
           };
         };
 
+        # ASSUMPTION; the partition sizes. `data` takes the rest of the disk.
+        partitions.root = {
+          name = "root";
+          size = "64G";
+          content = luks "cryptroot" {
+            type = "filesystem";
+            format = "ext4";
+            mountpoint = "/";
+            mountOptions = [
+              "noatime"
+              "lazytime"
+              "nodev"
+            ];
+          };
+        };
+
+        partitions.nix = {
+          name = "nix";
+          size = "64G";
+          content = luks "cryptnix" {
+            type = "filesystem";
+            format = "ext4";
+            mountpoint = "/nix";
+            mountOptions = [
+              "noatime"
+              "lazytime"
+              "nodev"
+              "nosuid"
+              "commit=60"
+            ];
+          };
+        };
+
         partitions.zfs = {
           name = "zfs";
           size = "100%";
           content = {
             type = "zfs";
-            pool = "rpool";
+            inherit pool;
           };
         };
       };
     };
 
-    zpool.rpool = {
+    zpool.${pool} = {
       type = "zpool";
       options = {
         ashift = "12";
@@ -51,22 +102,26 @@
       };
 
       datasets = {
-        root = {
+        # The encryption root; the datasets below it inherit its key, the data key zfs-key of proesmans.unlock.volumeKeys.
+        # deploy.nu uploads the key for the format run (--disk-encryption-keys), then postCreateHook points the dataset at
+        # the key on the installed root. hex means 64 hex digits. NixOS mounts the datasets (fileSystems in unlock/client.nix), not disko: the key file is not on the installer's root.
+        encrypted = {
           type = "zfs_fs";
-          mountpoint = "/";
-          options.mountpoint = "legacy";
+          options = {
+            mountpoint = "none";
+            encryption = "aes-256-gcm";
+            keyformat = "hex";
+            keylocation = "file://${zfsKey.installerPath}";
+          };
+          postCreateHook = ''
+            zfs set keylocation=file://${zfsKey.rootPath} "${pool}/$name"
+          '';
         };
-        nix = {
-          type = "zfs_fs";
-          mountpoint = "/nix";
-          options.mountpoint = "legacy";
-        };
-        home = {
-          type = "zfs_fs";
-          mountpoint = "/home";
-          options.mountpoint = "legacy";
-        };
-      };
+      }
+      # One child per proesmans.unlock.zfsDatasets entry; it inherits the key of `encrypted`.
+      // lib.mapAttrs' (
+        name: _: lib.nameValuePair "encrypted/${name}" { type = "zfs_fs"; }
+      ) config.proesmans.unlock.zfsDatasets;
     };
   };
 }
