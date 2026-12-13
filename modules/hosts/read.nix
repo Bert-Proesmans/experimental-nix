@@ -1,14 +1,14 @@
 { lib, root }:
 let
   folders = lib.filterAttrs (
-    name: type: type == "directory" && builtins.pathExists (root + "/${name}/facts.toml")
+    name: type: type == "directory" && builtins.pathExists (root + "/${name}/facts.nix")
   ) (builtins.readDir root);
 
   # discovered.json is written by deploy.nu. A value set in both files must be equal, else evaluation fails.
   read =
     name: _:
     lib.mkMerge (
-      [ (lib.importTOML (root + "/${name}/facts.toml")) ]
+      [ (import (root + "/${name}/facts.nix")) ]
       ++ lib.optional (builtins.pathExists (root + "/${name}/discovered.json")) (
         lib.importJSON (root + "/${name}/discovered.json")
       )

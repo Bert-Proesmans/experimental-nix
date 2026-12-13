@@ -114,7 +114,7 @@ def parse-secret [h: record, input: string]: nothing -> record<name: string, fil
 # parse-secret. The shape is checked by nushell at runtime: a change on the Nix side fails here, before a target is
 # touched.
 def parse-host-manifest [h: record, manifest: record<
-    facts: record<deploy: string, tpm: bool, address: string, sshHostPublicKeys: list<string>, services: record>
+    facts: record<deploy: string, tpm: bool, sshHostPublicKeys: list<string>, services: record>
     secrets: list<record<name: string, rotate: string>>
     sshHostKeys: list<record<path: path, args: list<string>>>
     stateRoot: string

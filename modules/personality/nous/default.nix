@@ -102,7 +102,7 @@
     };
   };
 
-  # Remote development in the browser. The port is opened through facts.toml.
+  # Remote development in the browser. The port is opened through facts.nix.
   # WARN; no authentication; assumes the host sits on an isolated network.
   services.code-server = {
     enable = true;

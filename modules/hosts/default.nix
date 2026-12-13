@@ -14,7 +14,7 @@ in
 
   options.proesmans.host = lib.mkOption {
     type = lib.types.enum (lib.attrNames config.proesmans.hosts);
-    description = "The folder in modules/personality whose facts.toml describes this system; set by the <host>.nix entrypoint.";
+    description = "The folder in modules/personality whose facts.nix describes this system; set by the <host>.nix entrypoint.";
   };
 
   config = {

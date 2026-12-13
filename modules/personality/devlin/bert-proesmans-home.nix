@@ -65,7 +65,7 @@ in
   programs.ssh.settings = lib.mapAttrs' (
     _: host:
     lib.nameValuePair host.hostname {
-      HostName = host.address;
+      HostName = host.services.ssh.host;
       Port = host.services.ssh.port;
       HashKnownHosts = false;
       ForwardAgent = false;

@@ -3,12 +3,33 @@ let
   inherit (lib) types mkOption;
 
   service =
-    { config, host, ... }:
+    { ... }:
     {
       options = {
+        scheme = mkOption {
+          type = types.str;
+          example = "ssh";
+          description = "The URI scheme of the service.";
+        };
+        host = mkOption {
+          type = types.str;
+          example = "beta.local";
+          description = ''
+            The name or number other hosts use to reach the service: a DNS name, an mDNS name (<hostname>.local), an IPv4
+            address or an IPv6 address, bare (no brackets). Consumers shape it for their own use, like the brackets around an
+            IPv6 address in a uri.
+            A DNS name works when the DNS server from DHCP knows the host (an OCI VCN does).
+          '';
+        };
         port = mkOption {
           type = types.port;
           description = "The port the service listens on.";
+        };
+        path = mkOption {
+          type = types.str;
+          default = "";
+          example = "/health";
+          description = "The path of the service, after the port in a uri.";
         };
         protocol = mkOption {
           type = types.enum [
@@ -17,18 +38,6 @@ let
           ];
           default = "tcp";
           description = "The transport protocol of the port, which picks the firewall list it is opened in.";
-        };
-        scheme = mkOption {
-          type = types.nullOr types.str;
-          default = null;
-          example = "ssh";
-          description = "URI scheme of the service; without one the service has no uri.";
-        };
-        path = mkOption {
-          type = types.str;
-          default = "";
-          example = "/health";
-          description = "Appended to the uri, after the port.";
         };
         mdns = mkOption {
           type = types.nullOr types.str;
@@ -49,21 +58,11 @@ let
             WARN; "lan" opens the port on every interface, until facts describe the network interfaces.
           '';
         };
-        uri = mkOption {
-          type = types.nullOr types.str;
-          readOnly = true;
-          description = "<scheme>://<address>:<port><path> of the host, null without a scheme.";
-          default =
-            if config.scheme == null then
-              null
-            else
-              "${config.scheme}://${host.address}:${toString config.port}${config.path}";
-        };
       };
     };
 
   host =
-    { name, config, ... }:
+    { name, ... }:
     {
       options = {
         hostname = mkOption {
@@ -76,24 +75,6 @@ let
           example = "home.arpa";
           description = ''
             The DNS domain of the host.
-          '';
-        };
-        fqdn = mkOption {
-          type = types.str;
-          readOnly = true;
-          description = "<hostname>.<domain>.";
-          default = "${config.hostname}.${config.domain}";
-        };
-        address = mkOption {
-          type = types.str;
-          default = config.fqdn;
-          example = "beta.local";
-          description = ''
-            The name or number other hosts use to reach this host. The uri of its services is built from it.
-            A DNS name, an mDNS name (<hostname>.local) or an IPv4 address. Not an IPv6 address: the uri would lack the
-            brackets around it.
-            By default the fqdn, which works when the DNS server from DHCP knows the host (an OCI VCN does).
-            Set it when the other hosts can't find that name.
           '';
         };
         deploy = mkOption {
@@ -115,8 +96,8 @@ let
         nics = mkOption {
           default = { };
           description = ''
-            Network interfaces by name, as the machine names them. The addresses are reservations on the DHCP server of
-            the network: they document, they do not configure the host (networkd keeps using DHCP).
+            Network interfaces by name, as the machine names them. They document, they do not configure the host
+            (networkd keeps using DHCP).
           '';
           type = types.attrsOf (
             types.submodule {
@@ -128,12 +109,6 @@ let
                     Generated, see discovered.json: the MAC address that `deploy.nu` found, the permanent one, else the
                     current one when the driver reports no permanent address.
                   '';
-                };
-                ipv4 = mkOption {
-                  type = types.listOf (types.strMatching "([0-9]{1,3}\\.){3}[0-9]{1,3}");
-                  default = [ ];
-                  example = [ "192.168.1.20" ];
-                  description = "DHCP reservation(s) for this interface.";
                 };
               };
             }
@@ -169,12 +144,7 @@ let
             One name does extra work: "ssh" sets the port of openssh.
             Any other name only gets what its exposure (firewall) and mdns (announcement) say.
           '';
-          type = types.attrsOf (
-            types.submoduleWith {
-              modules = [ service ];
-              specialArgs.host = config;
-            }
-          );
+          type = types.attrsOf (types.submodule service);
         };
       };
     };
