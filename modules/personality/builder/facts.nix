@@ -3,6 +3,7 @@ let
 in
 {
   domain = "alpha.proesmans.eu";
+  deploy = "push";
   tpm = true;
 
   services.ssh = {

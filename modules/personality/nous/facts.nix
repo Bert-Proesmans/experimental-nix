@@ -3,6 +3,7 @@ let
 in
 {
   domain = "alpha.proesmans.eu";
+  deploy = "push";
 
   services.ssh = {
     port = 22;
