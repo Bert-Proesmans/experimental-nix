@@ -71,7 +71,7 @@ in
             rotate = lib.mkOption {
               type = lib.types.str;
               example = "Discord: channel settings, Integrations, Webhooks, copy the URL of the webhook";
-              description = "Where the issuer rotates the value.";
+              description = "Where the issuer rotates the value; reset-all-secrets prints it.";
             };
             services = lib.mkOption {
               type = lib.types.listOf lib.types.str;
