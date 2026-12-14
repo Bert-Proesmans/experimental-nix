@@ -14,11 +14,8 @@
 
   virtualisation.hypervGuest.enable = true;
 
-  boot.kernelModules = [
-    "softdog"
-    "kvm-amd"
-    "kvm-intel"
-  ];
+  # kvm-intel or kvm-amd loads by itself: udev matches the vmx or svm flag of the CPU.
+  boot.kernelModules = [ "softdog" ];
   boot.initrd.systemd.emergencyAccess = true;
   boot.kernelParams = [
     "zswap.enabled=1"

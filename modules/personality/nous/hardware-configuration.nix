@@ -9,13 +9,10 @@
 
   boot.initrd.availableKernelModules = [ "sd_mod" ];
 
-  boot.kernelModules = [
-    # Software watchdog; Hyper-V has no emulated hardware watchdog for systemd to arm.
-    "softdog"
-    # Load both; the one that does not match the CPU does no harm.
-    "kvm-amd"
-    "kvm-intel"
-  ];
+  # Software watchdog; Hyper-V has no emulated hardware watchdog for systemd to arm.
+  # kvm-intel or kvm-amd loads by itself: udev matches the vmx or svm flag of the CPU. Listing both here made the one
+  # that does not match fail with a warning on every boot.
+  boot.kernelModules = [ "softdog" ];
 
   boot.loader.systemd-boot.enable = true;
   boot.loader.systemd-boot.configurationLimit = 20;
