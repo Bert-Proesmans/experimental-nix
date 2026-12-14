@@ -29,7 +29,7 @@
       # System state, home directories and projects.
       partitions.root = {
         name = "root";
-        size = "64G";
+        size = "16G";
         content = {
           type = "filesystem";
           format = "ext4";
