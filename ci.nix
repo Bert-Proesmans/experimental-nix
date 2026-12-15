@@ -30,6 +30,7 @@ let
   hosts = lib.filterAttrs (_: host: host.system.config.nixpkgs.hostPlatform.system == system) (
     lib.mapAttrs (_: file: import file { inherit inputs; }) {
       beta = ./beta.nix;
+      buddy = ./buddy.nix;
       builder = ./builder.nix;
       devlin = ./devlin.nix;
       gale = ./gale.nix;
