@@ -28,6 +28,9 @@
   # The installer profile enables NetworkManager; common.nix uses networkd.
   networking.networkmanager.enable = lib.mkForce false;
 
+  # The account of the installed hosts (common.nix) stays off the installer.
+  users.users.bert-proesmans.enable = false;
+
   # The operator logs in as nixos, the account of the installer.
   users.users.nixos.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOs8kDMMm/QFeELt79EG9akdfX7dlfRuTezwVEqbPsM bert@B-PC"

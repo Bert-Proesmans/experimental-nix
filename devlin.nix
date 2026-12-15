@@ -25,7 +25,6 @@ in
       { proesmans.host = "devlin"; }
 
       ./modules/personality/common.nix
-      ./modules/personality/bert-proesmans.nix
       ./modules/personality/devlin
     ];
   };

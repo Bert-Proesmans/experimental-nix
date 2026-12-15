@@ -3,14 +3,17 @@
   inputs,
   lib,
   lock,
+  pkgs,
   ...
 }:
 {
   imports = [
     ./hardware-configuration.nix
     ./filesystems.nix
-    ../vscode-server.nix
     (inputs.home-manager + "/nixos")
+    # NOTE; The Remote-SSH extension downloads a server with its own node binary into ~/.vscode-server; that binary
+    # expects a FHS system. A user service automatically patches every new download.
+    (inputs.nixos-vscode-server + "/modules/vscode-server")
   ];
 
   system.stateVersion = "26.05";
@@ -37,6 +40,14 @@
   };
   # The legacy commands (nix-shell -p, <nixpkgs>) resolve through the same registry.
   nix.nixPath = lib.mapAttrsToList (name: _: "${name}=flake:${name}") config.nix.registry;
+
+  services.vscode-server.enable = true;
+
+  # Nix development from the editor: the Nix IDE extension formats with nixfmt and asks nil for completion and diagnostics.
+  environment.systemPackages = [
+    pkgs.nixfmt
+    pkgs.nil
+  ];
 
   services.openssh = {
     enable = true;

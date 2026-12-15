@@ -25,7 +25,6 @@ in
       { proesmans.host = "builder"; }
 
       ./modules/personality/common.nix
-      ./modules/personality/bert-proesmans.nix
       ./modules/personality/builder
     ];
   };
