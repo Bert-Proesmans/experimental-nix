@@ -9,19 +9,19 @@ on:
 # Deny everything by default, each job opts in to what it needs.
 permissions: {}
 
-# Two runs force-pushing the same branch would race; queue instead of cancelling a push in flight.
+# NOTE; Two runs force-pushing the same branch would race; queue instead of cancelling a push in flight.
 concurrency:
   group: update-next
   cancel-in-progress: false
 
 defaults:
   run:
-    # Explicit `bash` gives `-eo pipefail`; the implicit default shell has no pipefail.
+    # NOTE; Explicit `bash` gives `-eo pipefail`; the implicit default shell has no pipefail.
     shell: bash
 
 jobs:
   evaluate:
-    # workflow_dispatch can be started from any branch, but `next` must always be based on main.
+    # NOTE; workflow_dispatch can be started from any branch, but `next` must always be based on main.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -33,14 +33,14 @@ jobs:
 
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
-      # The binary is built (downloaded from hydra cache) BEFORE the update so the tool is the same one
+      # NOTE; The binary is built (downloaded from hydra cache) BEFORE the update so the tool is the same one
       # that produced the committed lock.
       - name: Build lon
         run: |
           lon_out="$(nix-build --no-out-link -E 'let sources = import ./lon.nix; in (import sources.nixpkgs { }).lon')"
           echo "$lon_out/bin" >> "$GITHUB_PATH"
 
-      # `lon update` exits 1 for "No updates available" as well as for real errors.
+      # WARN; `lon update` exits 1 for "No updates available" as well as for real errors.
       # It writes lon.lock only after all sources updated successfully.
       - name: Update sources
         id: update
@@ -53,13 +53,13 @@ jobs:
 
           if [ "$status" -eq 0 ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
-          elif grep -qF 'No updates available' "$RUNNER_TEMP/lon-update.log"; then
+          elif grep --quiet --fixed-strings 'No updates available' "$RUNNER_TEMP/lon-update.log"; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             exit "$status"
           fi
 
-      # A failure here fails the job, so `propose` never runs.
+      # NOTE; A failure here fails the job, so `propose` never runs.
       - name: Evaluate ci.nix
         if: steps.update.outputs.changed == 'true'
         run: nix-instantiate ci.nix --show-trace --option allow-import-from-derivation false
@@ -74,7 +74,7 @@ jobs:
           if [ '${{ steps.update.outputs.changed }}' = true ]; then
             {
               echo '```'
-              jq -r --slurpfile before "$RUNNER_TEMP/lon.lock.before" '
+              jq --raw-output --slurpfile before "$RUNNER_TEMP/lon.lock.before" '
                 $before[0].sources as $old
                 | .sources | to_entries[]
                 | select($old[.key].revision != .value.revision)
@@ -113,7 +113,7 @@ jobs:
           name: handoff
           path: ${{ runner.temp }}/handoff
 
-      # Reset next to main and push, this removes noise from the PR 'compare' button.
+      # NOTE; Reset next to main and push, this removes noise from the PR 'compare' button.
       - name: Reset next to main
         run: |
           git fetch origin next || exit 0
@@ -121,12 +121,12 @@ jobs:
             echo "::warning::reset of next skipped"
             exit 0
           }
-          # Github constructs the event log with timestamps from its own processing pipeline.
+          # NOTE; Github constructs the event log with timestamps from its own processing pipeline.
           # This push and the next (by create-pull-request) are too close to each other for ~deterministic
           # ordering (this before the next one) in the event log.
           sleep 15
 
-      # Copy only the two files lon owns; the artifact content is never executed.
+      # NOTE; Copy only the two files lon owns; the artifact content is never executed.
       - name: Apply update
         run: cp "$RUNNER_TEMP/handoff/lon.lock" "$RUNNER_TEMP/handoff/lon.nix" .
 
@@ -137,12 +137,12 @@ jobs:
         with:
           base: main
           branch: next
-          # Commit only what lon owns.
+          # Commit only what lon owns
           add-paths: |
             lon.lock
             lon.nix
           commit-message: "lon: update sources"
           title: "lon: update sources"
           body-path: ${{ runner.temp }}/handoff/pr-body.md
-          # Keep branch even when there is no diff
+          # Keep the branch even when there is no diff
           delete-branch: false

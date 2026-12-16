@@ -34,9 +34,10 @@ in
     );
   };
 
-  # mDNS needs a yes from both resolved and networkd for a link, and networkd says no by default: say yes on every
+  # NOTE; mDNS needs a yes from both resolved and networkd for a link, and networkd says no by default: say yes on every
   # network unit.
-  # GOTCHA; plain value, because networkConfig rejects mkDefault. A unit opts out with `networkConfig = lib.mkForce { ... }`.
+  #
+  # WARN; Plain value, because networkConfig rejects mkDefault. A unit opts out with `networkConfig = lib.mkForce { ... }`.
   options.systemd.network.networks = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule {
@@ -59,9 +60,11 @@ in
     ) cfg.services;
 
     services.resolved.enable = true;
-    networking.firewall.allowedUDPPorts = [ 5353 ];
-    systemd.services.systemd-resolved.reloadTriggers = lib.mapAttrsToList (
-      name: _: config.environment.etc.${etcPath name}.source
-    ) cfg.services;
+    networking.firewall.allowedUDPPorts = [ 5353 ]; # mDNS
+    systemd.services.systemd-resolved = lib.mkIf config.services.resolved.enable {
+      reloadTriggers = lib.mapAttrsToList (
+        name: _: config.environment.etc.${etcPath name}.source
+      ) cfg.services;
+    };
   };
 }

@@ -1,5 +1,6 @@
 { inputs }:
-# Merging with lib.extend is discouraged upstream, see nixpkgs-upstream lib/default.nix.
+# NOTE; Merging with lib.extend is discouraged upstream.
+# SEEALSO; nixpkgs-upstream lib/default.nix
 let
   packagesOverlay = pkgs: _: {
     writeNushellApplication = pkgs.callPackage ./write-nushell-application.nix { };

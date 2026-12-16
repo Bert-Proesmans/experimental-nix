@@ -1,8 +1,9 @@
+{ ... }:
 {
   imports = [
     ./deploy
     ./dnssd.nix
-    ./hosts
+    ./facts
     ./hyper-v.nix
     ./nss-resolve.nix
     ./oom.nix

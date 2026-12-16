@@ -8,13 +8,10 @@
 let
   # Every other host with ssh, by its host name: `ssh builder`.
   sshPeers = lib.filterAttrs (_: host: host.services ? ssh) (
-    removeAttrs osConfig.proesmans.hosts [ osConfig.proesmans.host ]
+    removeAttrs osConfig.proesmans.facts.hosts [ osConfig.proesmans.facts.hostName ]
   );
 in
 {
-  # The release of the first activation on this host; read the home-manager release notes before raising it.
-  home.stateVersion = "26.11";
-
   home.packages = [
     pkgs.dust
     pkgs.mdcat
@@ -103,8 +100,8 @@ in
   programs.ripgrep.enable = true;
   programs.ripgrep.arguments = [
     "--hidden"
-    # NOTE; rg follows the user gitignore
-    "--max-columns=150"
+    # NOTE; rg follows the user gitignore.
+    "--max-columns=150" # Characters
     "--max-columns-preview"
     "--smart-case"
   ];
@@ -125,7 +122,7 @@ in
       commit.verbose = true;
       push.autoSetupRemote = true;
       pull.rebase = true;
-      help.autocorrect = 10;
+      help.autocorrect = 10; # Tenths of a second, so 1 second
       branch.sort = "-committerdate";
       tag.sort = "taggerdate";
       diff.algorithm = "histogram";
@@ -174,12 +171,18 @@ in
       end_of_line = "lf";
       trim_trailing_whitespace = true;
       insert_final_newline = true;
-      max_line_width = 130;
+      max_line_width = 130; # Characters
       indent_style = "tab";
       indent_size = 2;
     };
-    # WARN; nixfmt ignores editorconfig: https://github.com/NixOS/nixfmt/blob/master/standard.md#editor-config
+    # WARN; nixfmt ignores editorconfig.
+    # REF; https://github.com/NixOS/nixfmt/blob/master/standard.md#editor-config
     "*.nix".indent_style = "space";
     "*.rsc".indent_style = "space";
   };
+
+  # Ignore below
+  # Consistent defaults across all machine configurations.
+  # WARN; The release of the first activation on this host; read the home-manager release notes before raising it.
+  home.stateVersion = "26.11";
 }

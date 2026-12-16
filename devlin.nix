@@ -1,6 +1,8 @@
 {
   # Version-pinned dependencies, managed through the "lon" CLI.
-  # Override a source with a local checkout using; LON_OVERRIDE_<name>=/path/to/checkout nix build ...
+  # Override a source with a local checkout using;
+  # LON_OVERRIDE_<name>=/path/to/checkout nix build ...
+  #
   # REF; https://github.com/nikstur/lon
   inputs ? (import ./lon.nix),
 }:
@@ -9,20 +11,24 @@ let
   lib = import ./lib.nix { inherit inputs; };
 in
 {
-  # Setting outPath makes (toString self) work eg, "${self}/functionality.nix"
+  # Setting outPath makes (toString self) work, eg "${self}/functionality.nix".
   outPath = ./.;
 
-  # Build the system closure using; nix build -f devlin.nix system.config.system.build.toplevel
+  # Build the system closure using;
+  # nix build -f devlin.nix system.config.system.build.toplevel
   system = lib.nixosSystem {
     specialArgs = { inherit inputs lock; };
     modules = [
-
-      # Build the disk partitioning script using; nix build -f devlin.nix system.config.system.build.diskoScript
+      # Build the disk partitioning script using;
+      # nix build -f devlin.nix system.config.system.build.diskoScript
       (inputs.disko + "/module.nix")
 
       ./modules
 
-      { proesmans.host = "devlin"; }
+      {
+        _file = __curPos.file;
+        proesmans.facts.hostName = "devlin";
+      }
 
       ./modules/personality/common.nix
       ./modules/personality/devlin

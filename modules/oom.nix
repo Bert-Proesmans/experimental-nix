@@ -7,7 +7,7 @@
 # systemd-oomd should act first, the kernel last.
 #
 # SEEALSO; modules/oci/oci-hardware-slim.nix and host overrides
-{ lib, ... }:
+{ config, lib, ... }:
 let
   protected = {
     ManagedOOMPreference = "omit"; # systemd-oomd never picks the unit
@@ -65,17 +65,23 @@ in
   #
   # WARN; Do not follow the advice to set OOMScoreAdjust = -1000 on the sshd unit: every ssh session becomes unkillable!
   # REF; https://discourse.nixos.org/t/ensuring-sshd-is-never-oomd/29930
-  systemd.services.sshd.serviceConfig = protected;
+  systemd.services.sshd = lib.mkIf config.services.openssh.enable { serviceConfig = protected; };
   systemd.services.systemd-journald.serviceConfig = protected;
   systemd.services.systemd-logind.serviceConfig = tiny;
-  systemd.services.systemd-networkd.serviceConfig = tiny;
-  systemd.services.systemd-resolved.serviceConfig = tiny;
+  systemd.services.systemd-networkd = lib.mkIf config.systemd.network.enable {
+    serviceConfig = tiny;
+  };
+  systemd.services.systemd-resolved = lib.mkIf config.services.resolved.enable {
+    serviceConfig = tiny;
+  };
 
   # NOTE; MemoryLow only protects within the MemoryLow of the parent: without one on system.slice the protection above
   # does nothing. It must hold the 5 units above and the 64M of systemd-oomd itself (MemoryLow= of its unit).
   # 5 x 32M + 64M = 224M.
   # REF; https://docs.kernel.org/admin-guide/cgroup-v2.html (memory.low)
-  systemd.slices.system.sliceConfig.MemoryLow = "224M";
+  systemd.slices.system.sliceConfig.MemoryLow =
+    assert protected.MemoryLow == "32M";
+    "224M";
 
   ## Nix builds
   #
@@ -98,10 +104,12 @@ in
   # worker of a few MB outranks any session process using less than a quarter of RAM + swap, so several mid-sized
   # evaluators in user.slice are not killed first. That is what hung nous!
   # REF; https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/mm/oom_kill.c?h=v6.18.66 (oom_badness)
-  systemd.services.nix-daemon.serviceConfig = {
-    OOMScoreAdjust = 250;
-    OOMPolicy = "continue"; # Keep the service running when the kernel kills one of its processes
-    MemoryHigh = lib.mkDefault "70%"; # Of the RAM; reclaim throttles the builds above it
-    MemoryMax = lib.mkDefault "90%"; # Of the RAM; the kernel OOM killer acts above it
+  systemd.services.nix-daemon = lib.mkIf config.nix.daemon.enable {
+    serviceConfig = {
+      OOMScoreAdjust = 250;
+      OOMPolicy = "continue"; # Keep the service running when the kernel kills one of its processes
+      MemoryHigh = lib.mkDefault "70%"; # Of the RAM; reclaim throttles the builds above it
+      MemoryMax = lib.mkDefault "90%"; # Of the RAM; the kernel OOM killer acts above it
+    };
   };
 }

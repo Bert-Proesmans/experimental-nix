@@ -1,6 +1,9 @@
+{ config, ... }:
+let
+  ram = 16 * 1024; # MiB, hardware-configuration.nix
+in
 {
   # Plain ext4 on a single virtual disk; the host already provides caching and checksumming for the VHDX.
-  # ZFS is intentionally not used, its ARC would compete with the guest page cache for memory.
   disko.devices.disk.main = {
     type = "disk";
     device = "/dev/sda";
@@ -45,13 +48,13 @@
       };
 
       # Backing store of zswap (hardware-configuration.nix). Not encrypted, like the rest of the disk.
-      # ASSUMPTION; 16 GiB of RAM. Nothing hibernates, so swap need not hold all of RAM.
-      # CONSTRAINT; zswap takes a swap slot for every page it stores, also for pages that never reach the disk. So 4G
-      # caps what zswap and disk hold together at 4 GiB of uncompressed pages; at ~3:1 that is ~1.3 GiB of zswap pool.
-      # The partition, not the pool cap (boot.zswap.maxPoolPercent, 25% = 4 GiB), is the limit; grow it to use more.
+      # NOTE; Sized to hold a full zswap pool uncompressed: zswap holds a swap slot for every page it stores, also for
+      # pages that never reach the disk, so the swap space caps the uncompressed size of zswap. 2:1 is what the kernel
+      # documentation expects of zram. Swap beyond that only wastes disk.
+      # REF; https://docs.kernel.org/admin-guide/blockdev/zram.html (disksize)
       partitions.swap = {
         name = "swap";
-        size = "4G";
+        size = "${toString (ram * config.boot.zswap.maxPoolPercent / 100 * 2)}M"; # The full zswap pool at 2:1
         content = {
           type = "swap";
           # Discard freed slots so the dynamic VHDX can shrink.

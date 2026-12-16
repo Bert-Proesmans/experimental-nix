@@ -4,7 +4,8 @@ let
     name: type: type == "directory" && builtins.pathExists (root + "/${name}/facts.nix")
   ) (builtins.readDir root);
 
-  # discovered.json is written by deploy.nu. A value set in both files must be equal, else evaluation fails.
+  # discovered.json is written by deploy.nu.
+  # WARN; A value set in both files must be equal, else evaluation fails.
   read =
     name: _:
     lib.mkMerge (

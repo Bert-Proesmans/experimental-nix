@@ -83,7 +83,7 @@
 let
   nu = lib.getExe nushell;
 
-  # JSON strings are valid nushell double quoted strings (which never interpolate) for everything but control characters.
+  # NOTE; JSON strings are valid nushell double quoted strings (which never interpolate) for everything but control characters.
   nuString = value: builtins.toJSON (toString value);
   nuList = values: "[ ${lib.concatMapStringsSep " " nuString values} ]";
 
@@ -106,7 +106,7 @@ writeTextFile {
   allowSubstitutes = true;
   preferLocalBuild = false;
 
-  # `nu --no-config-file` as interpreter: a script must not depend on the config of whoever runs it.
+  # NOTE; `nu --no-config-file` as interpreter: a script must not depend on the config of whoever runs it.
   text = ''
     #!${nu} --no-config-file
   ''

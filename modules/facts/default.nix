@@ -1,6 +1,6 @@
 { config, lib, ... }:
 let
-  self = config.proesmans.hosts.${config.proesmans.host};
+  self = config.proesmans.facts.self;
   exposedPorts =
     protocol:
     lib.mapAttrsToList (_: service: service.port) (
@@ -12,13 +12,22 @@ in
 {
   imports = [ ./schema.nix ];
 
-  options.proesmans.host = lib.mkOption {
-    type = lib.types.enum (lib.attrNames config.proesmans.hosts);
-    description = "The folder in modules/personality whose facts.nix describes this system; set by the <host>.nix entrypoint.";
+  options.proesmans.facts = {
+    hostName = lib.mkOption {
+      type = lib.types.enum (lib.attrNames config.proesmans.facts.hosts);
+      description = "The folder in modules/personality whose facts.nix describes this system; set by the <host>.nix entrypoint.";
+    };
+    self = lib.mkOption {
+      type = lib.types.raw;
+      readOnly = true;
+      default = config.proesmans.facts.hosts.${config.proesmans.facts.hostName};
+      defaultText = lib.literalExpression "config.proesmans.facts.hosts.\${config.proesmans.facts.hostName}";
+      description = "The facts of this system: the entry of proesmans.facts.hosts that proesmans.facts.hostName names.";
+    };
   };
 
   config = {
-    proesmans.hosts = import ./read.nix {
+    proesmans.facts.hosts = import ./read.nix {
       inherit lib;
       root = ../personality;
     };
@@ -26,7 +35,7 @@ in
     networking.hostName = self.hostname;
     networking.domain = self.domain;
 
-    # The firewall rules below open the port, per the exposure of the service.
+    # NOTE; The firewall rules below open the port, per the exposure of the service.
     services.openssh.ports = lib.mkIf (self.services ? ssh) [ self.services.ssh.port ];
     services.openssh.openFirewall = lib.mkIf (self.services ? ssh) false;
 

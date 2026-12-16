@@ -1,10 +1,8 @@
 {
   imports = [
-    ./hardware-configuration.nix
     ./filesystems.nix
+    ./hardware-configuration.nix
   ];
-
-  system.stateVersion = "26.05";
 
   services.openssh = {
     enable = true;
@@ -19,4 +17,8 @@
       AllowStreamLocalForwarding = "no";
     };
   };
+
+  # Ignore below
+  # Consistent defaults across all machine configurations.
+  system.stateVersion = "26.05";
 }

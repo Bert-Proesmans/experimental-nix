@@ -1,6 +1,7 @@
 {
   # Required by ZFS; must be unique per host (8 hex digits).
-  # Generate using: openssl rand -hex 4
+  # Generate using;
+  # openssl rand -hex 4
   networking.hostId = "d918f084";
   boot.supportedFilesystems = [ "zfs" ];
   boot.zfs.forceImportRoot = false;
@@ -30,16 +31,16 @@
           size = "100%";
           content = {
             type = "zfs";
-            pool = "rpool";
+            pool = "data";
           };
         };
       };
     };
 
-    zpool.rpool = {
+    zpool.data = {
       type = "zpool";
       options = {
-        ashift = "12";
+        ashift = "12"; # 2^12 = 4 KiB sectors
         autotrim = "on";
       };
       rootFsOptions = {

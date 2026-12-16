@@ -6,8 +6,9 @@
   ...
 }:
 let
-  # Agents change fast: take them from the unstable nixpkgs input, the rest of the system stays on the stable one.
-  # Not an overlay: nixpkgs.overlays re-evaluate all of stable nixpkgs for this host, for two leaf packages.
+  # NOTE; Agents change fast: take them from the unstable nixpkgs input, the rest of the system stays on the stable one.
+  #
+  # NOTE; Not an overlay: nixpkgs.overlays re-evaluate all of stable nixpkgs for this host, for two leaf packages.
   latest = import inputs.nixpkgs {
     localSystem.system = pkgs.stdenv.hostPlatform.system;
     config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "claude-code" ];
@@ -15,18 +16,16 @@ let
 in
 {
   imports = [
-    ./hardware-configuration.nix
     ./filesystems.nix
+    ./hardware-configuration.nix
   ];
 
-  system.stateVersion = "26.05";
-
   users.users.bert-proesmans = {
-    # Pinned: a numeric uid stored on persistent storage only keeps its owner if the uid does not change. Nothing of
-    # this user is persisted today; /var/lib/nixos, which remembers allocated uids, is not persisted either.
+    # NOTE; Pinned: a numeric uid stored on persistent storage only keeps its owner if the uid does not change. Nothing
+    # of this user is persisted today; /var/lib/nixos, which remembers allocated uids, is not persisted either.
     uid = 1000;
     extraGroups = [
-      "kvm"
+      config.users.groups.kvm.name
       config.users.groups.coders.name
     ];
   };
@@ -95,18 +94,20 @@ in
   };
 
   # Remote development in the browser. The port is opened through facts.nix.
-  # WARN; no authentication; assumes the host sits on an isolated network.
+  # WARN; No authentication. Assumes the host sits on an isolated network.
   services.code-server = {
     enable = true;
-    host = "0.0.0.0";
-    port = 4444;
+    host = "0.0.0.0"; # All IPv4 interfaces
+    port =
+      assert config.proesmans.facts.self.services.code-server.port == 4444;
+      4444;
     auth = "none";
     disableTelemetry = true;
     disableUpdateCheck = true;
     extraGroups = [ config.users.groups.coders.name ];
 
     package = pkgs.vscode-with-extensions.override {
-      # The upstream release binary: nixpkgs' code-server is not cached by Hydra (2026-10).
+      # NOTE; The upstream release binary: nixpkgs' code-server is not cached by Hydra (2026-10).
       vscode = pkgs.callPackage ./code-server-bin.nix { };
       vscodeExtensions = [
         pkgs.vscode-extensions.jnoortheen.nix-ide
@@ -120,16 +121,17 @@ in
   };
 
   # Shared code in /srv/projects: new files keep the directory's group (setgid) and get a default ACL.
-  # Repositories that already exist need once: git config core.sharedRepository group
+  # Repositories that already exist need this once;
+  # git config core.sharedRepository group
   systemd.tmpfiles.rules =
     let
       group = config.users.groups.coders.name;
-      dir = "/srv/projects";
+      projectsDirectory = "/srv/projects";
     in
     [
-      "d ${dir} 2770 root ${group} - -"
-      "A+ ${dir} - - - - group:${group}:rwx"
-      "A+ ${dir} - - - - default:group:${group}:rwx"
+      "d ${projectsDirectory} 2770 root ${group} - -"
+      "A+ ${projectsDirectory} - - - - group:${group}:rwx"
+      "A+ ${projectsDirectory} - - - - default:group:${group}:rwx"
     ];
 
   environment.sessionVariables = {
@@ -178,11 +180,15 @@ in
     pkgs.nixfmt # nixfmt
     pkgs.clang-tools # clangd (LSP)
     (pkgs.python3.withPackages (p: [ p.virtualenv ]))
-    # rust development tools
+    # Rust development tools
     pkgs.rustc
     pkgs.cargo
     pkgs.rustfmt
     pkgs.clippy
     pkgs.rust-analyzer # Rust LSP
   ];
+
+  # Ignore below
+  # Consistent defaults across all machine configurations.
+  system.stateVersion = "26.05";
 }

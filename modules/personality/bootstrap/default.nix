@@ -10,11 +10,11 @@
   ];
 
   nixpkgs.hostPlatform = "x86_64-linux";
-  system.stateVersion = config.system.nixos.release;
 
   virtualisation.hypervGuest.enable = true;
 
-  # kvm-intel or kvm-amd loads by itself: udev matches the vmx or svm flag of the CPU.
+  # Software watchdog.
+  # NOTE; kvm-intel or kvm-amd loads by itself: udev matches the vmx or svm flag of the CPU.
   boot.kernelModules = [ "softdog" ];
   boot.initrd.systemd.emergencyAccess = true;
   boot.kernelParams = [
@@ -26,6 +26,7 @@
   boot.zfs.forceImportRoot = false;
 
   # The installer profile enables NetworkManager; common.nix uses networkd.
+  # NOTE; mkForce, because the profile sets it to true at normal priority; a plain false conflicts with that.
   networking.networkmanager.enable = lib.mkForce false;
 
   # The account of the installed hosts (common.nix) stays off the installer.
@@ -39,7 +40,7 @@
   # deploy.nu and nixos-anywhere run sudo non-interactively as nixos.
   security.sudo-rs.extraRules = [
     {
-      users = [ "nixos" ];
+      users = [ config.users.users.nixos.name ];
       commands = [
         {
           command = "ALL";
@@ -52,12 +53,14 @@
     }
   ];
 
-  isoImage.squashfsCompression = "zstd -Xcompression-level 15";
   documentation.enable = lib.mkForce false;
   documentation.nixos.enable = lib.mkForce false;
   documentation.man.man-db.enable = lib.mkForce false;
-  # The installer channel already ships a nixpkgs; drop the copy that common.nix pins.
   nix.registry = lib.mkForce { };
   system.extraDependencies = lib.mkForce [ ];
   environment.defaultPackages = lib.mkForce [ ];
+
+  # Ignore below
+  # Consistent defaults across all machine configurations.
+  system.stateVersion = config.system.nixos.release;
 }

@@ -14,7 +14,7 @@ def main [
     if $repository == null or $branch == null {
         error make { msg: "--repository and --branch are required" }
     }
-    # Both end up in a URL path.
+    # NOTE; Both end up in a URL path.
     if not ($repository =~ '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') {
         error make { msg: $"--repository must be <owner>/<name>, got '($repository)'" }
     }

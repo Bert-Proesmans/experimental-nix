@@ -5,7 +5,7 @@
   ...
 }:
 let
-  self = config.proesmans.hosts.${config.proesmans.host};
+  self = config.proesmans.facts.self;
   secrets = lib.attrValues config.proesmans.secrets;
 
   store = "/var/lib/credstore.encrypted";
@@ -16,13 +16,15 @@ let
   # The key of --with-key=host, which systemd-creds makes when it is missing.
   hostSecret = config.proesmans.deploy.stateRoot + "/var/lib/systemd/credential.secret";
   # The units that load each credential, by credential name.
-  units = lib.mapAttrs (_: secret: map (unit: "${unit}.service") secret.services) config.proesmans.secrets;
+  units = lib.mapAttrs (
+    _: secret: map (unit: config.systemd.services.${unit}.name) secret.services
+  ) config.proesmans.secrets;
 
   storeCredential = pkgs.writeNushellApplication {
     name = "deploy-store-credential";
     runtimeInputs = [
-      config.systemd.package
-      pkgs.coreutils
+      config.systemd.package # systemd-creds systemctl
+      pkgs.coreutils # install wc chmod mv
     ];
     runtimeEnv = {
       CREDENTIAL_STORE = helperStore;
@@ -36,7 +38,7 @@ let
   listCredentials = pkgs.writeShellApplication {
     name = "deploy-list-credentials";
     runtimeInputs = [
-      pkgs.coreutils
+      pkgs.coreutils # sort
       pkgs.findutils
     ];
     runtimeEnv.CREDENTIAL_STORE = helperStore;

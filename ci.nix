@@ -1,7 +1,11 @@
-# Build attributes using:
-#   nix-instantiate ci.nix                  # evaluate only
-#   nix-build ci.nix --no-out-link          # build all of it
-#   nix-build ci.nix -A beta --no-out-link  # build one attribute
+# Evaluate every attribute using;
+# nix-instantiate ci.nix
+#
+# Build all of it using;
+# nix-build ci.nix --no-out-link
+#
+# Build one attribute using;
+# nix-build ci.nix -A beta --no-out-link
 {
   inputs ? (import ./lon.nix),
 }:

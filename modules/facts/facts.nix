@@ -1,5 +1,5 @@
-# Read the facts of a host using:
-#   nix-instantiate --eval --strict --json --expr '(import ./modules/hosts/facts.nix { }).bootstrap'
+# Read the facts of a host using;
+# nix-instantiate --eval --strict --json --expr '(import ./modules/facts/facts.nix { }).bootstrap'
 {
   inputs ? (import ../../lon.nix),
 }:
@@ -10,10 +10,10 @@ in
   modules = [
     ./schema.nix
     {
-      proesmans.hosts = import ./read.nix {
+      proesmans.facts.hosts = import ./read.nix {
         inherit lib;
         root = ../personality;
       };
     }
   ];
-}).config.proesmans.hosts
+}).config.proesmans.facts.hosts

@@ -8,32 +8,34 @@
 }:
 {
   imports = [
-    ./hardware-configuration.nix
-    ./filesystems.nix
     (inputs.home-manager + "/nixos")
     # NOTE; The Remote-SSH extension downloads a server with its own node binary into ~/.vscode-server; that binary
     # expects a FHS system. A user service automatically patches every new download.
     (inputs.nixos-vscode-server + "/modules/vscode-server")
+    ./filesystems.nix
+    ./hardware-configuration.nix
   ];
 
-  system.stateVersion = "26.05";
-
   # Interactive host: leave room for the editor and the shell next to a build.
-  systemd.services.nix-daemon.serviceConfig = {
-    MemoryHigh = "50%";
-    MemoryMax = "70%";
+  # SEEALSO; modules/oom.nix, whose defaults (70% and 90%) these replace.
+  systemd.services.nix-daemon.serviceConfig = lib.mkIf config.nix.daemon.enable {
+    MemoryHigh = "50%"; # Of the RAM; reclaim throttles the builds above it
+    MemoryMax = "70%"; # Of the RAM; the OOM killer acts above it
   };
 
-  # The system nixpkgs (nixos, release 26.11, same as the home-manager branch) and the per-user profile instead of
-  # ~/.nix-profile.
+  # NOTE; The system nixpkgs (nixos, release 26.11, same as the home-manager branch) and the per-user profile instead
+  # of ~/.nix-profile.
   home-manager.useGlobalPkgs = true;
   home-manager.useUserPackages = true;
   home-manager.verbose = true;
   home-manager.users.bert-proesmans = ./bert-proesmans-home.nix;
 
-  # Development wants the latest packages, so `nixpkgs` follows the channel that lon tracks for the unstable pin (the
-  # nixos-unstable branch) instead of the stable source this system was built from (common.nix). Nix fetches the channel
-  # head on use and caches it for tarball-ttl.
+  # NOTE; Development wants the latest packages, so `nixpkgs` follows the channel that lon tracks for the unstable pin
+  # (the nixos-unstable branch) instead of the stable source this system was built from (common.nix). Nix fetches the
+  # channel head on use and caches it for tarball-ttl.
+  #
+  # NOTE; The mkForce is required because common.nix also defines nix.registry.nixpkgs.to (the store path of the
+  # stable source), and two definitions of the same attribute set conflict instead of merging into one.
   nix.registry.nixpkgs.to = lib.mkForce {
     type = "tarball";
     url = lock.sources.nixpkgs.origin;
@@ -65,4 +67,8 @@
       X11Forwarding = false;
     };
   };
+
+  # Ignore below
+  # Consistent defaults across all machine configurations.
+  system.stateVersion = "26.05";
 }

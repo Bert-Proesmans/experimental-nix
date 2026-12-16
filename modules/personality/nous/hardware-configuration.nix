@@ -10,19 +10,21 @@
   boot.initrd.availableKernelModules = [ "sd_mod" ];
 
   # Software watchdog; Hyper-V has no emulated hardware watchdog for systemd to arm.
-  # kvm-intel or kvm-amd loads by itself: udev matches the vmx or svm flag of the CPU. Listing both here made the one
-  # that does not match fail with a warning on every boot.
+  #
+  # NOTE; kvm-intel or kvm-amd loads by itself: udev matches the vmx or svm flag of the CPU. Listing both here made the
+  # one that does not match fail with a warning on every boot.
   boot.kernelModules = [ "softdog" ];
 
   boot.loader.systemd-boot.enable = true;
-  boot.loader.systemd-boot.configurationLimit = 20;
+  boot.loader.systemd-boot.configurationLimit = 20; # Boot entries
   boot.loader.efi.canTouchEfiVariables = false;
   boot.loader.efi.efiSysMountPoint = "/boot";
 
   # Reclaim freed blocks on the (dynamic) VHDX.
   services.fstrim.enable = true;
 
-  # --- limits ---
+  ## Limits
+  #
   # NOTE; 8 GiB of RAM, no swap => tmpfs content and anonymous memory stay in RAM.
   # Caps: / 50% uncompressed on zram (filesystems.nix), /tmp 10%, /dev/shm 5%, /run 5%, nix-daemon 45%, user.slice 65%.
   # Sum: 147% of the RAM when zstd compresses the root 3:1 (best case), 180% when it does not compress.
@@ -37,16 +39,16 @@
   # MemoryHigh/MemoryMax.
   #
   # SEEALSO; Out of memory, below
-  systemd.services.nix-daemon.serviceConfig = {
-    MemoryHigh = "40%";
-    MemoryMax = "45%";
+  systemd.services.nix-daemon.serviceConfig = lib.mkIf config.nix.daemon.enable {
+    MemoryHigh = "40%"; # Of the RAM; reclaim throttles the builds above it
+    MemoryMax = "45%"; # Of the RAM; the OOM killer acts above it
   };
 
   # IO accounting is the one systemd leaves off; memory and tasks accounting are on by default.
   systemd.settings.Manager.DefaultIOAccounting = true;
 
   services.journald.settings.Journal = {
-    Storage = "volatile";
+    Storage = "volatile"; # RAM only, below /run/log/journal
     RuntimeMaxUse = "256M";
     RuntimeMaxFileSize = "32M";
     MaxFileSec = "1day";
@@ -54,7 +56,7 @@
     RuntimeKeepFree = "128M";
   };
 
-  systemd.coredump.settings.Coredump.Storage = "none";
+  systemd.coredump.settings.Coredump.Storage = "none"; # Log the crash, keep no core dump
 
   boot.tmp.useTmpfs = true;
   boot.tmp.tmpfsSize = "10%";
@@ -63,10 +65,10 @@
   boot.runSize = "5%";
 
   nix.settings = {
-    max-jobs = 2;
+    max-jobs = 2; # Builds at the same time
     # Garbage collect when the store has less than 2 GiB free, until 10 GiB are free.
-    min-free = 2 * 1024 * 1024 * 1024;
-    max-free = 10 * 1024 * 1024 * 1024;
+    min-free = 2 * 1024 * 1024 * 1024; # 2 GiB
+    max-free = 10 * 1024 * 1024 * 1024; # 10 GiB
   };
 
   ## Out of memory

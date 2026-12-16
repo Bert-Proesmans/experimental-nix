@@ -150,7 +150,7 @@ let
     };
 in
 {
-  options.proesmans.hosts = mkOption {
+  options.proesmans.facts.hosts = mkOption {
     default = { };
     description = "Facts about every host, keyed by the name of its folder in modules/personality.";
     type = types.attrsOf (types.submodule host);

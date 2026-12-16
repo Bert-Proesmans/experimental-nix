@@ -32,11 +32,11 @@ stdenv.mkDerivation (finalAttrs: {
   installPhase = ''
     runHook preInstall
 
-    mkdir -p $out/libexec $out/bin
-    cp -R -T . $out/libexec/code-server
+    mkdir --parents $out/libexec $out/bin
+    cp --recursive --no-target-directory . $out/libexec/code-server
 
     # Microsoft account sign-in; native libs need GTK/webkit, useless on a headless server.
-    rm -r $out/libexec/code-server/lib/vscode/extensions/microsoft-authentication
+    rm --recursive $out/libexec/code-server/lib/vscode/extensions/microsoft-authentication
 
     # Skip bin/code-server (sh script locating lib/node); exec the bundled node directly.
     makeWrapper $out/libexec/code-server/lib/node $out/bin/code-server \

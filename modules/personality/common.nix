@@ -6,13 +6,14 @@
   ...
 }:
 {
-  # --- sudo ---
+  ## Sudo
+  #
   security.sudo-rs = {
     enable = true;
     # Only wheel executes sudo, and a member of wheel types its password unless a rule of its own says otherwise.
     execWheelOnly = true;
   };
-  # Only sudo-rs; the installer profile (bootstrap) enables classic sudo next to it.
+  # NOTE; Only sudo-rs; the installer profile (bootstrap) enables classic sudo next to it.
   security.sudo.enable = false;
 
   ## Operator account
@@ -45,17 +46,20 @@
     }
   ];
 
-  # --- no wifi ---
-  # No host uses wifi. Even so, something asks the kernel for nl80211 (the wifi netlink family) at boot, the kernel loads
-  # cfg80211 under that alias, and cfg80211 warns that regulatory.db is missing. A blacklist stops loading by alias.
+  ## No wifi
+  #
+  # NOTE; No host uses wifi. Even so, systemd-networkd looks up nl80211 (the wifi netlink family) every time it starts.
+  # WARN; A blacklist only stops loading by alias. A module that depends on cfg80211 or mac80211 (any wifi driver) still
+  # loads them as its dependencies, and so does an explicit modprobe by name.
   boot.blacklistedKernelModules = [
     "cfg80211"
     "mac80211"
   ];
-  # On by default with hardware.enableRedistributableFirmware (beta, bootstrap).
+  # NOTE; On by default with hardware.enableRedistributableFirmware = true.
   hardware.wirelessRegulatoryDatabase = false;
 
-  # --- resolved + mDNS ---
+  ## Resolved + mDNS
+  #
   services.resolved = {
     enable = true;
     settings.Resolve = {
@@ -67,14 +71,16 @@
     };
   };
 
-  # --- networking ---
+  ## Networking
+  #
   networking.useNetworkd = true;
   networking.useDHCP = true;
 
-  # --- nix settings ---
+  ## Nix settings
+  #
   nix.settings = {
-    connect-timeout = 5;
-    log-lines = 25;
+    connect-timeout = 5; # seconds, to a binary cache; default 15
+    log-lines = 25; # Default
     experimental-features = [
       "nix-command"
       "flakes"
@@ -88,7 +94,8 @@
     narHash = lock.sources.nixos.hash;
   };
 
-  # --- locale (Belgium) ---
+  ## Locale (Belgium)
+  #
   # Force be-latin keymap (= BE-AZERTY-ISO)
   services.xserver.xkb.layout = lib.mkDefault "be";
   services.xserver.xkb.variant = lib.mkDefault ""; # Explicitly empty!

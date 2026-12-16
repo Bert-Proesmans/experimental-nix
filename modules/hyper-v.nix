@@ -5,12 +5,15 @@
   ...
 }:
 {
-  # --- Hyper-V guests ---
-  # The hotadd rule of virtualisation.hypervGuest writes to every memory block and CPU on every boot. The kernel already
-  # onlined the memory blocks at boot, and it answers a write of "online" to an online block with EINVAL, so udev logs a
-  # warning per block. This rule only onlines what is still offline.
-  # ASSUMPTION; nixpkgs ships its rule under this file name. Same name, added last (mkAfter): when the udev rules are
+  ## Hyper-V guests
+  #
+  # NOTE; The hotadd rule of virtualisation.hypervGuest writes to every memory block and CPU on every boot. The kernel
+  # already onlined the memory blocks at boot, and it answers a write of "online" to an online block with EINVAL, so udev
+  # logs a warning per block. This rule only onlines what is still offline.
+  #
+  # WARN; Assumes nixpkgs ships its rule under this file name. Same name, added last (mkAfter): when the udev rules are
   # assembled, this file overwrites the nixpkgs one.
+  # SEEALSO; nixos/modules/virtualisation/hyperv-guest.nix in nixpkgs
   services.udev.packages = lib.mkIf config.virtualisation.hypervGuest.enable (
     lib.mkAfter [
       (pkgs.writeTextFile {

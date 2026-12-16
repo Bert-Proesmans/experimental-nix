@@ -5,17 +5,17 @@
   ...
 }:
 let
-  # Only this one library: LD_LIBRARY_PATH is security sensitive and must not shadow any other library of a program.
+  # WARN; Only this one library: LD_LIBRARY_PATH is security sensitive and must not shadow any other library of a program.
   nssResolve = pkgs.runCommand "nss-resolve" { } ''
-    mkdir -p $out/lib
-    ln -s ${config.systemd.package}/lib/libnss_resolve.so.2 $out/lib/
+    mkdir --parents $out/lib
+    ln --symbolic ${config.systemd.package}/lib/libnss_resolve.so.2 $out/lib/
   '';
   nssResolveLibDir = "${nssResolve}/lib";
   active =
     config.services.resolved.enable && config.services.nscd.enable && config.services.nscd.enableNsncd;
 
   optedIn = lib.filterAttrs (_: service: service.resolveLinkLocal) config.systemd.services;
-  # RestrictAddressFamilies= is an allow-list, a deny-list when it starts with "~", and no restriction when empty.
+  # NOTE; RestrictAddressFamilies= is an allow-list, a deny-list when it starts with "~", and no restriction when empty.
   allowsUnix =
     service:
     let
@@ -38,7 +38,7 @@ in
           reaching `<host>.local` by its fe80:: address from inside this service's sandbox. Services without a sandbox
           can do this already. A sandboxed service without this option can't find such a host at all'';
         config = lib.mkIf service.config.resolveLinkLocal {
-          # A chroot only holds the closure of the unit itself; LD_LIBRARY_PATH comes from DefaultEnvironment.
+          # NOTE; A chroot only holds the closure of the unit itself; LD_LIBRARY_PATH comes from DefaultEnvironment.
           confinement.packages = lib.mkIf service.config.confinement.enable [ nssResolve ];
           serviceConfig.BindReadOnlyPaths = [
             # The plugin asks resolved over this socket. "-": the service also starts while resolved is down.
@@ -74,9 +74,10 @@ in
       # ERROR; NixOS programs normally ask nscd for an address, and nscd cannot say which network interface a link-local
       # address (fe80::) belongs to. Without it, connecting fails with "Invalid argument". mDNS often answers with
       # exactly such an address.
-      # REF; https://github.com/twosigma/nsncd/issues/157 https://github.com/systemd/systemd/issues/19003
+      # REF; https://github.com/twosigma/nsncd/issues/157
+      # REF; https://github.com/systemd/systemd/issues/19003
       #
-      # Fix: nscd refuses host lookups (this only works with nsncd, the NixOS default). glibc then falls back to
+      # NOTE; The fix: nscd refuses host lookups (this only works with nsncd, the NixOS default). glibc then falls back to
       # nsswitch.conf and loads systemd-resolved's plugin (libnss_resolve.so.2) in the program itself, which keeps the
       # interface. Programs that cannot load it (setuid, sandboxed) use the resolved DNS stub: fine for everything but fe80::.
       #
@@ -86,7 +87,7 @@ in
       systemd.services.nscd.environment.NSNCD_IGNORE_HOSTS = "true";
       # Login sessions (through PAM).
       environment.sessionVariables.LD_LIBRARY_PATH = [ nssResolveLibDir ];
-      # Reaches all system and user units, transient ones (systemd-run) too. systemd.globalEnvironment only reaches the
+      # NOTE; Reaches all system and user units, transient ones (systemd-run) too. systemd.globalEnvironment only reaches the
       # units that NixOS writes.
       systemd.settings.Manager.DefaultEnvironment = "LD_LIBRARY_PATH=${nssResolveLibDir}";
       systemd.user.settings.Manager.DefaultEnvironment = "LD_LIBRARY_PATH=${nssResolveLibDir}";

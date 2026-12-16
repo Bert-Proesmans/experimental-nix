@@ -21,23 +21,23 @@ def parse-name [input: string]: nothing -> string {
 }
 
 def main [input: string] {
-    # Before any path is built from it: the catch below removes $new.
+    # NOTE; Before any path is built from it: the catch below removes $new.
     let name = parse-name $input
     let file = $env.CREDENTIAL_STORE | path join $name
     let new = $"($file).new"
     try {
-        ^install -d -m 0755 ($env.SYSTEMD_CREDENTIAL_SECRET | path dirname)
+        ^install --directory --mode=0755 ($env.SYSTEMD_CREDENTIAL_SECRET | path dirname)
         # 0700 directory: files inside are private however systemd-creds creates them.
-        ^install -d -m 0700 $env.CREDENTIAL_STORE
+        ^install --directory --mode=0700 $env.CREDENTIAL_STORE
         ^systemd-creds encrypt $"--with-key=($env.CREDENTIAL_KEY)" $"--name=($name)" - $new
-        # A round trip proves the key works on this machine; the plaintext only crosses a pipe to wc.
+        # NOTE; A round trip proves the key works on this machine; the plaintext only crosses a pipe to wc.
         let size = ^systemd-creds decrypt $"--name=($name)" $new - | ^wc --bytes | str trim | into int
         if $size == 0 {
             error make { msg: $"($name) is empty or does not decrypt" }
         }
         ^chmod 0600 $new
-        ^mv -f $new $file
-        # A unit decrypts its credentials when it starts: restart the running units that load this one, so they use the
+        ^mv --force $new $file
+        # NOTE; A unit decrypts its credentials when it starts: restart the running units that load this one, so they use the
         # new value. systemctl ignores the request in the installer chroot.
         let units = $env.CREDENTIAL_UNITS | from json | get --optional $name | default []
         if ($units | is-not-empty) {

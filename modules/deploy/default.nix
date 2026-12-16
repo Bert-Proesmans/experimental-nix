@@ -1,26 +1,28 @@
 { config, lib, ... }:
 let
   cfg = config.proesmans.deploy;
-  self = config.proesmans.hosts.${config.proesmans.host};
+  self = config.proesmans.facts.self;
   # A services.openssh.hostKeys entry (free-form attrs) as its path and the ssh-keygen options NixOS uses for it.
   # REF; nixos/modules/services/networking/ssh/sshd.nix, the sshd-keygen service
+  #
+  # NOTE; ssh-keygen has no long-form flags.
   hostKey = comment: key: {
     inherit (key) path;
     args = [
-      "-t"
+      "-t" # Key type
       key.type
-      "-C"
+      "-C" # Comment
       (key.comment or comment)
     ]
     ++ lib.optionals (key ? bits) [
-      "-b"
+      "-b" # Key size, bits
       (toString key.bits)
     ]
     ++ lib.optionals (key ? rounds) [
-      "-a"
+      "-a" # KDF rounds
       (toString key.rounds)
     ]
-    ++ lib.optional (key.openSSHFormat or false) "-o";
+    ++ lib.optional (key.openSSHFormat or false) "-o"; # OpenSSH private key format
   };
 in
 {
@@ -54,7 +56,7 @@ in
       facts = self;
       secrets = map (secret: { inherit (secret) name rotate; }) (lib.attrValues config.proesmans.secrets);
       inherit (cfg) stateRoot;
-      sshHostKeys = map (hostKey config.proesmans.host) config.services.openssh.hostKeys;
+      sshHostKeys = map (hostKey config.proesmans.facts.hostName) config.services.openssh.hostKeys;
     };
   };
 

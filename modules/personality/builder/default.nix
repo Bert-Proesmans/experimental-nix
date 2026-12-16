@@ -1,11 +1,9 @@
 {
   imports = [
-    ./hardware-configuration.nix
     ./filesystems.nix
+    ./hardware-configuration.nix
     ./build-next.nix
   ];
-
-  system.stateVersion = "26.05";
 
   services.openssh = {
     enable = true;
@@ -21,10 +19,16 @@
     };
   };
 
-  # nix-build evaluates ci.nix in this unit, outside the cgroup of the nix-daemon that runs the builds.
-  # ASSUMPTION; the limits are not measured. Check with systemctl show build-next -p MemoryPeak.
+  # NOTE; nix-build evaluates ci.nix in this unit, outside the cgroup of the nix-daemon that runs the builds.
+  #
+  # WARN; Assumes these limits fit; they are not measured. Check using;
+  # systemctl show build-next --property=MemoryPeak
   systemd.services.build-next.serviceConfig = {
-    MemoryHigh = "40%";
-    MemoryMax = "50%";
+    MemoryHigh = "40%"; # of physical RAM
+    MemoryMax = "50%"; # of physical RAM
   };
+
+  # Ignore below
+  # Consistent defaults across all machine configurations.
+  system.stateVersion = "26.05";
 }
