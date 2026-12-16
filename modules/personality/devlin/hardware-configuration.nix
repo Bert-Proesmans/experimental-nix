@@ -1,4 +1,4 @@
-{ ... }:
+{ config, lib, ... }:
 {
   nixpkgs.hostPlatform = "x86_64-linux";
   # Generation 2 Hyper-V virtual machine (UEFI, SCSI disks, synthetic NIC).
@@ -39,4 +39,42 @@
 
   # Reclaim freed blocks on the (dynamic) VHDX.
   services.fstrim.enable = true;
+
+  ## Out of memory
+  #
+  # NOTE; Evaluation runs on the client, in the cgroup of whoever called nix: an ssh session scope in user.slice. Only the
+  # builds run in nix-daemon.service (modules/oom.nix).
+
+  # Desktop environments spin up dedicated cgroups for processes/process groups, but our ssh shell doesn't. If we tune
+  # systemd-oomd to watch the user slice it would kill the entire user (ssh-logind) session. I don't want that because
+  # that means losing agent history.
+  systemd.oomd.enableUserSlices = lib.mkForce false;
+
+  # Kills one process at a time, by process name.
+  #
+  # NOTE; earlyoom does not look at how much RAM is used. It compares the memory programs hold (AnonPages) with the
+  # memory still available (MemAvailable): SIGTERM once MemAvailable < freeMemThreshold x (MemAvailable + AnonPages),
+  # SIGKILL at half of it. Page cache counts as available, so it never triggers earlyoom.
+  # REF; https://github.com/rfjakob/earlyoom/blob/v1.9.0/meminfo.c#L112
+  # REF; https://github.com/rfjakob/earlyoom/blob/v1.9.0/msg.c#L202
+  # REF; https://github.com/rfjakob/earlyoom/blob/v1.9.0/main.c#L472
+  services.earlyoom = {
+    enable = true;
+    freeMemThreshold = 10; # Default; percent of MemAvailable + AnonPages
+    # NOTE; earlyoom acts only when free memory _and_ free swap are below their thresholds. It must act before the swap
+    # rule of systemd-oomd (modules/oom.nix), which kills the cgroup holding the most swap (a whole session scope) once
+    # memory and swap use both pass SwapUsedLimit.
+    # REF; https://github.com/rfjakob/earlyoom/blob/v1.9.0/meminfo.c#L119
+    freeSwapThreshold =
+      assert !(config.systemd.oomd.settings.OOM ? SwapUsedLimit); # Default 90%
+      15; # Percent of the swap; earlyoom acts at 85% swap use
+    # Regexes match the process name (/proc/<pid>/comm, 15 characters).
+    # REF; https://github.com/rfjakob/earlyoom/blob/v1.9.0/kill.c#L24
+    extraArgs = [
+      "--prefer" # oom_score +300
+      "^(nix|nix-instantiate|nix-eval-jobs|nixd|nil)$" # Nix evaluators and Nix language servers
+      "--avoid" # oom_score -300
+      "^(sshd|systemd|systemd-journald|tmux|bash|zsh|fish)$"
+    ];
+  };
 }
