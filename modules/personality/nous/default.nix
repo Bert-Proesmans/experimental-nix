@@ -143,5 +143,5 @@ in
 
   # Ignore below
   # Consistent defaults across all machine configurations.
-  system.stateVersion = "26.05";
+  system.stateVersion = "26.11";
 }
