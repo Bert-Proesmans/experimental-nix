@@ -11,6 +11,7 @@
     ./health
     ./hyper-v.nix
     ./integrity
+    ./lock-kernel-modules.nix
     ./mdns
     ./notify
     ./nss-resolve.nix
