@@ -7,6 +7,7 @@
     ./ephemeral.nix
     ./facts
     ./hyper-v.nix
+    ./lock-kernel-modules.nix
     ./nss-resolve.nix
     ./oom.nix
     ./secrets
