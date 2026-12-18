@@ -25,23 +25,42 @@
 
   ## Limits
   #
-  # NOTE; 8 GiB of RAM, no swap => tmpfs content and anonymous memory stay in RAM.
-  # Caps: / 50% uncompressed on zram (filesystems.nix), /tmp 10%, /dev/shm 5%, /run 5%, nix-daemon 45%, user.slice 65%.
-  # Sum: 147% of the RAM when zstd compresses the root 3:1 (best case), 180% when it does not compress.
+  # NOTE; 8 GiB of RAM, zram is the only swap => tmpfs content and anonymous memory leave the RAM only compressed, into
+  # zram.
+  # Caps: / 50% (filesystems.nix), /tmp 10%, /dev/shm 5%, /run 5%, nix-daemon 45%, user.slice 65%. Sum: 180% of the RAM.
+  # zram holds up to 50% of the RAM uncompressed on top: 25% of the RAM at 2:1, 50% when it does not compress. Of that
+  # the nix-daemon takes at most 10% of the RAM uncompressed, the rest is left to the sessions and tmpfs.
   # The caps oversubscribe the RAM on purpose, they bound one consumer using that single resource completely. In reality
   # each process allocates parts of every resource and the total effective RAM usage needs to be evaluated, this is what
   # earlyoom does.
   #
-  # NOTE; tmpfs pages are charged to the cgroup of the writer, so /tmp and /dev/shm count against the nix-daemon and
-  # user.slice caps.
+  # NOTE; tmpfs pages are charged to the cgroup of the writer, so /, /tmp and /dev/shm count against the nix-daemon and
+  # user.slice caps. Swapped out, they count as swap of that cgroup instead.
   #
   # WARN; Percentages are of MemTotal and resolve once: at boot for tmpfs sizes and the zram disksize, at unit load for
-  # MemoryHigh/MemoryMax.
+  # MemoryHigh/MemoryMax/MemorySwapMax. systemd scales MemorySwapMax by the RAM too, not by the swap size its man page
+  # names (measured: 10% => 832204800 bytes with 8127004 KiB of RAM and no swap).
+  # REF; https://github.com/systemd/systemd/blob/main/src/core/load-fragment.c (config_parse_memory_limit)
   #
   # SEEALSO; Out of memory, below
   systemd.services.nix-daemon.serviceConfig = lib.mkIf config.nix.daemon.enable {
     MemoryHigh = "40%"; # Of the RAM; reclaim throttles the builds above it
-    MemoryMax = "45%"; # Of the RAM; the OOM killer acts above it
+    MemoryMax = "45%"; # Of the RAM; the OOM killer acts above it once the builds also reach MemorySwapMax
+    MemorySwapMax = "10%"; # Of the RAM, uncompressed in zram; 5% of the RAM at 2:1
+  };
+
+  # No disk swap: nous must not write (much) to the disk.
+  zramSwap.enable = true;
+  zramSwap.memoryPercent = 50; # Of the RAM, uncompressed
+  # NOTE; The kernel leaves zswap off (CONFIG_ZSWAP_DEFAULT_ON unset); in front of zram it would compress every page twice.
+  boot.kernelParams = [ "zswap.enabled=0" ];
+  boot.kernel.sysctl = {
+    # NOTE; Swapping into zram costs CPU, dropping page cache costs a read from the disk later: reclaim prefers swap.
+    # 150 weighs swap 3 times cheaper than file IO; the kernel doc maps that as swappiness = 200 x r / (1 + r), r = 3.
+    # REF; https://docs.kernel.org/admin-guide/sysctl/vm.html (swappiness)
+    "vm.swappiness" = 150;
+    # NOTE; Pages in zram have no locality, so reading ahead 8 pages per swap fault only pollutes the swap cache.
+    "vm.page-cluster" = 0; # 2^0 = 1 page per swap fault
   };
 
   # IO accounting is the one systemd leaves off; memory and tasks accounting are on by default.
@@ -86,24 +105,28 @@
   #
   # NOTE; The ceiling is the RAM minus everything outside user.slice that stays resident no matter which process gets
   # killed;
-  #   - zram root: 25%, its 50% disksize (filesystems.nix) at 2:1. zram memory is charged to no cgroup.
+  #   - zram: 25%, its 50% disksize at 2:1. zram memory is charged to no cgroup, also for the pages user.slice swapped
+  #     out. Its tmpfs pages stay in zram after any kill.
   #   - /run: 5%, written by system services (journald).
   #   - system.slice and the kernel: 5% (~390 MiB). The 224M MemoryLow of system.slice (modules/oom.nix),
   #     vm.min_free_kbytes (~66 MiB, the kernel derives it) and kernel memory charged to no cgroup (~100 MiB).
   # 100 - 25 - 5 - 5 = 65% (~5.0 GiB).
   #
+  # NOTE; At the ceiling the kernel reclaims before it kills: it drops page cache and swaps program memory and tmpfs of
+  # user.slice into zram. The OOM killer of user.slice only acts once that fails, eg when zram is full.
+  #
   # WARN; 2:1 is what the kernel documentation expects of zram. Git packs and build outputs compress worse, logs and
-  # agent history better.
+  # agent history better. The files of the root compressed 1.39:1 when it lived on ext4 on zram (measured 2026-12).
   # REF; https://docs.kernel.org/admin-guide/blockdev/zram.html (disksize)
   #
-  # NOTE; No MemoryHigh: the kernel never kills at MemoryHigh, it only reclaims and throttles. Without swap reclaim evicts
-  # the page cache of the sessions (the code of shells, tmux, node, nix), it is read back in on the next fault, then
-  # evicted again: the sessions thrash until they reach MemoryMax.
+  # NOTE; No MemoryHigh: the kernel never kills at MemoryHigh, it only reclaims and throttles. Reclaim evicts the page
+  # cache of the sessions (the code of shells, tmux, node, nix) and swaps their memory into zram; both come back in on
+  # the next fault, then leave again: the sessions thrash until they reach MemoryMax.
   # REF; https://docs.kernel.org/admin-guide/cgroup-v2.html (memory.high)
   #
   # WARN; code-server runs in system.slice: an evaluation started from its terminal escapes this ceiling.
   systemd.slices.user.sliceConfig.MemoryMax =
-    assert lib.hasInfix "total_kb * 512" config.boot.initrd.systemd.services.init-zram-root.script; # 50% of the RAM
+    assert config.zramSwap.memoryPercent == 50;
     assert config.boot.runSize == "5%";
     assert config.systemd.slices.system.sliceConfig.MemoryLow == "224M";
     "65%"; # Of the RAM
@@ -112,33 +135,44 @@
   # systemd-oomd to watch the user slice it would kill the entire user (ssh-logind) session. I don't want that because
   # that means losing agent history.
   systemd.oomd.enableUserSlices = lib.mkForce false;
-  # Kills one process at a time, by process name, before user.slice reaches its ceiling.
+  # Neither the swap rule of modules/oom.nix: it kills the cgroup holding the most swap, on user.slice a whole ssh session.
+  # And when that swap is tmpfs, the kill frees none of it.
+  systemd.slices."-".sliceConfig.ManagedOOMSwap = lib.mkForce "auto";
+  # Kills one process at a time, by process name, before user.slice reaches its ceiling while its tmpfs stays small
+  # (EXAMPLE below).
   #
   # NOTE; earlyoom does not look at how much RAM is used. It compares the memory programs hold (AnonPages) with the
   # memory still available (MemAvailable). With t = freeMemThreshold (earlyoom -m) it sends SIGTERM once
   # MemAvailable < t x (MemAvailable + AnonPages): at 50%, once programs hold as much as is still available. SIGKILL
   # at t / 2.
-  # Page cache counts as available, so it never triggers earlyoom. tmpfs, the zram root and kernel memory count as
-  # neither, so they shrink what is left to share and make earlyoom act sooner => until earlyoom acts,
+  # Page cache counts as available, so it never triggers earlyoom. tmpfs, zram and kernel memory count as neither, so
+  # they shrink what is left to share and make earlyoom act sooner => until earlyoom acts,
   # AnonPages <= (1 - t) x (RAM - that memory).
-  # The processes of user.slice also write tmpfs, charged to user.slice: /tmp 10%, /dev/shm 5%, /run/user/<uid> 10%
-  # (logind default), 25% together. The zram root is charged to no cgroup and only makes earlyoom act sooner.
+  # A page swapped out leaves AnonPages or tmpfs, its compressed copy in zram counts as neither: at 2:1 half of the page
+  # becomes available.
+  # The processes of user.slice also write tmpfs, charged to user.slice: / 50%, /tmp 10%, /dev/shm 5%, /run/user/<uid>
+  # 10% (logind default), 75% together. zram is charged to no cgroup and only makes earlyoom act sooner.
   #
-  # EXAMPLE; Worst case, user.slice holds (1 - t) + 0.25 x t of the RAM before earlyoom acts. Staying a margin of 2% below
-  # the 65% ceiling needs t >= (1 - 0.65 + 0.02) / 0.75 = 49.3%.
-  #   - t = 50%: 62.5% of the RAM at most => 2.5% (~200 MiB) under the ceiling.
+  # EXAMPLE; With X the share of the RAM the tmpfs of user.slice holds, user.slice holds at most (1 - t) + X x t of the
+  # RAM before earlyoom acts.
+  #   - t = 50%, X = 25% (/tmp, /dev/shm and /run/user full, the root empty): 62.5% of the RAM at most => 2.5%
+  #     (~200 MiB) under the ceiling.
+  #   - t = 50%: earlyoom acts first, 2% under the ceiling, while X <= (0.65 - 0.02 - (1 - 0.5)) / 0.5 = 26%. With more
+  #     tmpfs user.slice reaches its ceiling first, and reclaim swaps its tmpfs into zram. Killing a process would not
+  #     free tmpfs anyway.
   #   - Without tmpfs use, t = 50% acts at half of what is left in program memory: ~3.6 GiB with ~0.6 GiB of kernel
   #     memory (measured), ~54% of the RAM in use. System processes (code-server, agents) count as well.
   #
   # WARN; The ~200 MiB covers kernel memory charged to user.slice and the growth between two polls (at least 100 ms
   # apart): enough up to ~2 GiB/s, not for the 6 GiB/s earlyoom assumes as worst case.
   #
-  # WARN; SIGKILL only follows at 25%. A process that ignores SIGTERM lets user.slice reach its ceiling, and then the
-  # kernel OOM killer of user.slice kills one process inside it.
+  # WARN; SIGKILL only follows at 25%. A process that ignores SIGTERM lets user.slice reach its ceiling, and once reclaim
+  # fails there the kernel OOM killer of user.slice kills one process inside it.
   #
   # WARN; Shared anonymous memory (memfd, MAP_SHARED) counts as tmpfs but no cap bounds it.
   #
-  # HELP; After changing the ceiling or a user writable tmpfs cap, recompute t >= (1 - ceiling + 0.02) / (1 - tmpfs share).
+  # HELP; After changing the ceiling or t, recompute the tmpfs share up to which earlyoom acts first;
+  # X <= (ceiling - 0.02 - (1 - t)) / t
   #
   # REF; https://github.com/rfjakob/earlyoom/blob/v1.9.0/meminfo.c#L112
   # REF; https://github.com/rfjakob/earlyoom/blob/v1.9.0/msg.c#L202
@@ -148,13 +182,18 @@
     enable = true;
     freeMemThreshold =
       assert config.systemd.slices.user.sliceConfig.MemoryMax == "65%";
+      assert lib.elem "size=50%" config.fileSystems."/".options;
       assert config.boot.tmp.tmpfsSize == "10%";
       assert config.boot.devShmSize == "5%";
       assert !(config.services.logind.settings.Login ? RuntimeDirectorySize); # Default 10%
       50; # Percent of MemAvailable + AnonPages
-    # NOTE; Without swap earlyoom counts free swap as 0%, so the swap threshold always passes.
-    # REF; https://github.com/rfjakob/earlyoom/blob/v1.9.0/meminfo.c#L119
-    freeSwapThreshold = 10; # Default
+    # NOTE; earlyoom only signals when free memory and free swap are both under their threshold. Free zram says nothing
+    # about free RAM: zram takes its RAM as it fills. 100 always passes the swap condition, so earlyoom acts on memory
+    # alone.
+    # REF; https://github.com/rfjakob/earlyoom/blob/v1.9.0/main.c#L214 ("-s 100" ignores swap usage)
+    # REF; https://github.com/rfjakob/earlyoom/blob/v1.9.0/main.c#L500
+    freeSwapThreshold = 100; # Percent of SwapTotal
+    freeSwapKillThreshold = 100; # Default: half of freeSwapThreshold
     # Regexes match the process name (/proc/<pid>/comm, 15 characters).
     # REF; https://github.com/rfjakob/earlyoom/blob/v1.9.0/kill.c#L24
     extraArgs = [
