@@ -1,58 +1,15 @@
-{ pkgs, ... }:
-let
-  rootDevice = "/dev/zram0";
-in
 {
-  # NOTE; The root is ext4 on a zram device, every boot starts from the configuration alone.
-  boot.initrd.kernelModules = [ "zram" ];
-
-  # NOTE; The unit name dev-zram0.device and the sysfs paths /sys/block/zram0 below are derived by hand from rootDevice.
-  boot.initrd.systemd.services.init-zram-root =
-    assert rootDevice == "/dev/zram0";
-    {
-      description = "Initialize ZRAM Root Device";
-      wantedBy = [ "initrd-root-device.target" ];
-      requires = [ "dev-zram0.device" ];
-      after = [ "dev-zram0.device" ];
-      before = [
-        "sysroot.mount"
-        "shutdown.target"
-      ];
-      conflicts = [
-        "initrd-switch-root.target"
-        "shutdown.target"
-      ];
-      unitConfig.DefaultDependencies = false;
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        TimeoutStartSec = "15"; # Seconds
-        UMask = "0077";
-      };
-      path = [
-        pkgs.e2fsprogs # mkfs.ext4
-      ];
-      enableStrictShellChecks = true;
-      # Disk size: 50% of the RAM, uncompressed.
-      # The first line of /proc/meminfo is MemTotal, in KiB.
-      script = ''
-        echo zstd > /sys/block/zram0/comp_algorithm
-        read -r _ total_kb _ < /proc/meminfo
-        echo $(( total_kb * 512 )) > /sys/block/zram0/disksize
-        # mke2fs has no long options.
-        # -F: create the filesystem although zram0 is a whole device, not a partition
-        # -L root: filesystem label
-        # -O ^has_journal: no journal
-        mkfs.ext4 -F -L root -O ^has_journal ${rootDevice}
-      '';
-    };
-
-  fileSystems."/" = {
-    device = rootDevice;
-    fsType = "ext4";
-    # Freed blocks go back to zram, and with them the RAM that held them.
-    options = [ "discard" ];
-    noCheck = true;
+  # NOTE; The root is a tmpfs, every boot starts from the configuration alone.
+  # NOTE; Not ext4 on a zram disk: there every file in use exists twice, in the page cache and compressed in zram. A tmpfs
+  # page exists once in either. A swap-in deletes the zram copy.
+  # REF; https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/mm/shmem.c?h=v6.18 (shmem_swapin_folio)
+  disko.devices.nodev."/" = {
+    fsType = "tmpfs";
+    mountOptions = [
+      "size=50%" # Of the RAM, at most; the memory budget lives in hardware-configuration.nix
+      "mode=0755"
+      "nodev"
+    ];
   };
 
   disko.devices.disk.main = {
