@@ -7,9 +7,9 @@
       "owner": "nix-community",
       "repo": "disko",
       "branch": "master",
-      "revision": "6a4d8dfe4ae5803b9a16c7312cd37376afe2cdcb",
-      "url": "https://github.com/nix-community/disko/archive/6a4d8dfe4ae5803b9a16c7312cd37376afe2cdcb.tar.gz",
-      "hash": "sha256-JmALrym7jFLg1smW4prFfy1QQRjbe61HKHvqlVOuNlk="
+      "revision": "a4a30114d91417e1cb2e211418eb8a952cbfd760",
+      "url": "https://github.com/nix-community/disko/archive/a4a30114d91417e1cb2e211418eb8a952cbfd760.tar.gz",
+      "hash": "sha256-VIwO+hqaTPucB9gInsZNw3VCpLr+irPc+nq6IVZhpAc="
     },
     "home-manager": {
       "type": "GitHub",
@@ -17,17 +17,17 @@
       "owner": "nix-community",
       "repo": "home-manager",
       "branch": "release-26.11",
-      "revision": "3be7d9ff828ecc71ea5f1228ccaa235e59c510a0",
-      "url": "https://github.com/nix-community/home-manager/archive/3be7d9ff828ecc71ea5f1228ccaa235e59c510a0.tar.gz",
-      "hash": "sha256-zybrwawu3muLEEEariE7Jb8cQQV/UyjmL5q3OzTJVmU="
+      "revision": "5d530c2d34fbaeb586fa426147423f66966a2048",
+      "url": "https://github.com/nix-community/home-manager/archive/5d530c2d34fbaeb586fa426147423f66966a2048.tar.gz",
+      "hash": "sha256-cZPEolQTyWfSDkPBiGabnE3dWw7KsWiCX39c8V3HKvk="
     },
     "nixos": {
       "type": "Tarball",
       "fetchType": "tarball",
       "origin": "https://channels.nixos.org/nixos-26.11/nixexprs.tar.zst",
-      "revision": "58ac2f0e900fb9d4929b18f4e4c5864aeabeb978",
-      "url": "https://releases.nixos.org/nixos/26.11/nixos-26.11.2553.58ac2f0e900f/nixexprs.tar.zst?rev=58ac2f0e900fb9d4929b18f4e4c5864aeabeb978&lastModified=1797243615",
-      "hash": "sha256-5iNoC53gzONtiKbsxHUvdIbzsE0UNRlivtGxvkfwNRM="
+      "revision": "d33083e70a19ddc785e800fe616d5458c4651efb",
+      "url": "https://releases.nixos.org/nixos/26.11/nixos-26.11.2936.d33083e70a19/nixexprs.tar.zst?rev=d33083e70a19ddc785e800fe616d5458c4651efb&lastModified=1797538450",
+      "hash": "sha256-XqV4e7MsWOcxW6pbiaMAGdJPAdGH+jvBebr6vhJhmAU="
     },
     "nixos-vscode-server": {
       "type": "GitHub",
@@ -43,9 +43,9 @@
       "type": "Tarball",
       "fetchType": "tarball",
       "origin": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst",
-      "revision": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
-      "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1139489.a349d4b3ce42/nixexprs.tar.zst?rev=a349d4b3ce421fa2a68b233bf13609665ebf0884&lastModified=1796840808",
-      "hash": "sha256-/BtPGTioJrhfoKmAmXocXl74Wx/yhWGm0HCiJ/Fvmmk="
+      "revision": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+      "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1143916.23bf3288d87f/nixexprs.tar.zst?rev=23bf3288d87fd6d46b0f2ef6e7050b770839f5d6&lastModified=1797460341",
+      "hash": "sha256-vaHcLEvJYSWZxA8JACbMyoInlrige/XJbC8mJBsitds="
     },
     "preservation": {
       "type": "GitHub",
