@@ -1,8 +1,7 @@
 #!/usr/bin/env nix
 #! nix shell nixpkgs#nushell nixpkgs#coreutils nixpkgs#findutils nixpkgs#gnugrep nixpkgs#gnused nixpkgs#nix nixpkgs#nixos-anywhere nixpkgs#openssh nixpkgs#rage nixpkgs#git --command nu --no-config-file
 
-# deploy.nu: provision hosts and manage the secrets of this repository. Runs from the repository root and never commits:
-# review and commit what it writes, so git stays both the record and the undo.
+# NOTE; deploy.nu never commits: review and commit what it writes, so git stays both the record and the undo.
 #
 # Secrets use three layers of age keys (age calls a public key a recipient, a private key an identity):
 #   master key pair  only the operator holds the private key; the public keys are modules/secrets/master.recipients
@@ -12,18 +11,22 @@
 # The middle layer keeps rotating the master cheap: only the host private keys are re-encrypted. Hosts receive their
 # secrets as systemd credentials.
 #
-# Plaintext secrets must never reach a place other processes or a disk can see:
+# WARN; Plaintext secrets must never reach a place other processes or a disk can see:
 #   - never in the environment or an argument list, which other processes can read through /proc;
-#   - at most in a nushell variable, never exported, handed to programs on stdin:
-#     `$host_private_key | rage --decrypt --identity - file.age | consumer`;
+#   - at most in a nushell variable, never exported, handed to programs on stdin like;
+#     $host_private_key | rage --decrypt --identity - file.age | consumer
 #   - as a file only when a program insists on a path (the nixos-anywhere inputs, the editor buffer): inside the private
 #     run directory on the tmpfs, deleted as soon as that program is done.
+
+# Provision hosts and manage the secrets of this repository.
 #
 # Environment:
-#   DEPLOY_MASTER_PRIVATE_KEY_FILE  the master private key, passphrase-encrypted, made with
-#                                   `rage-keygen | rage --passphrase --output <file>`; when unset, the key is prompted for
-#   XDG_RUNTIME_DIR                 required; should be a tmpfs so plaintext never reaches a disk
+#   DEPLOY_MASTER_PRIVATE_KEY_FILE  the master private key, passphrase-encrypted; when unset, the key is prompted for
+#   XDG_RUNTIME_DIR                 required; a tmpfs, so plaintext never reaches a disk
 #   EDITOR                          the editor of edit-secret, default vi
+#
+# Make the master private key file with;
+# rage-keygen | rage --passphrase --output <file>
 def main [] {
     help main
 }
@@ -31,10 +34,14 @@ def main [] {
 ## Constants
 #
 
+# NOTE; The master public keys live in a committed file of their own, in the age recipients format: one key per line, so
+# several master keys (eg; hardware keys) can coexist. rage encrypts the host private keys to that file directly
+# (--recipients-file), deploy.nu refuses a master private key it does not list, and making a host key pair needs only
+# this file, never the master private key.
 const MASTER_PUBLIC_KEYS_FILE = "modules/secrets/master.recipients"
 const MASTER_PUBLIC_KEYS_HEADER = "# Managed by maintainers/deploy.nu: the master public keys. The host private keys (modules/personality/*/secrets/host-key.age) are encrypted to exactly these."
-# Validation patterns with one named capture: parsers return the capture, never their raw input, so only validated text
-# flows on.
+# NOTE; Validation patterns with one named capture: parsers return the capture, never their raw input, so only
+# validated text flows on.
 const HOST_NAME = '^(?<name>[a-z][a-z0-9-]*)$'
 const SECRET_NAME = '^(?<name>[A-Za-z0-9_][A-Za-z0-9_-]*)$'
 # Reserved: the host key pair is stored under this name, so no secret may use it.
@@ -43,9 +50,10 @@ const HOST_KEY_NAME = "host-key"
 ## Command wrapper
 #
 
-# Wraps every command: checks the environment, runs from the repository root, and provides a private 0700 run directory
-# on the tmpfs for transient files (known_hosts, install inputs, edit buffer), removed however the command exits.
-def in-repo [body: closure] {
+# Run a command body in the repository with a private run directory.
+def in-repo [
+    body: closure # Called as {|run_dir| …}
+] {
     if (debug experimental-options | where {|option| $option.identifier == "pipefail" and $option.enabled } | is-empty) {
         error make { msg: "deploy.nu needs nushell 0.114.0 or later with the pipefail experimental option on: a failing rage must fail the pipe it feeds" }
     }
@@ -71,8 +79,12 @@ def in-repo [body: closure] {
 ## Parsing
 #
 
-# The named capture of exactly one match, or fail with `error`, which must never contain a secret.
-def parse-exactly [text: string, pattern: string, error: string]: nothing -> string {
+# Extract the validated value from text, or fail with error.
+def parse-exactly [
+    text: string
+    pattern: string # Regex with one named capture
+    error: string # The failure message; never holds a secret
+]: nothing -> string {
     let matches = $text | parse --regex $pattern
     if ($matches | length) != 1 {
         error make { msg: $error }
@@ -83,9 +95,10 @@ def parse-exactly [text: string, pattern: string, error: string]: nothing -> str
 ## Hosts
 #
 
-# Resolve a host name to every path deploy.nu touches for it. The name ends up in file paths, so only plain names with
-# an entrypoint <host>.nix are accepted.
-def parse-host [input: string]: nothing -> record {
+# Resolve a host name to its paths.
+def parse-host-name [
+    input: string # Host name, like beta for beta.nix
+]: nothing -> record {
     let name = parse-exactly $input $HOST_NAME $"host must be a plain name like beta, got '($input)'"
     let entrypoint = $"($name).nix"
     if not ($entrypoint | path exists) {
@@ -103,9 +116,11 @@ def parse-host [input: string]: nothing -> record {
     }
 }
 
-# A secret of the host, from its name: the name ends up in a file name and as a credential name on the target; the name
-# of the host private key is reserved.
-def parse-secret [h: record, input: string]: nothing -> record<name: string, file: string> {
+# Resolve a secret name of a host to its encrypted file.
+def parse-secret-name [
+    h: record # From parse-host-name
+    input: string # Secret name; host-key is reserved
+]: nothing -> record<name: string, file: string> {
     let rule = $"a secret name of ($h.name) is letters, digits, - and _, does not start with -, and is not ($HOST_KEY_NAME): got '($input)'"
     let name = parse-exactly $input $SECRET_NAME $rule
     if $name == $HOST_KEY_NAME {
@@ -114,29 +129,34 @@ def parse-secret [h: record, input: string]: nothing -> record<name: string, fil
     { name: $name, file: ($h.secrets_dir | path join $"($name).age") }
 }
 
-# A deployable host, from parse-host and its proesmans.deploy.manifest: the manifest fields, each secret parsed by
-# parse-secret. The shape is checked by nushell at runtime: a change on the Nix side fails here, before a target is
-# touched.
-def parse-host-manifest [h: record, manifest: record<
-    facts: record<deploy: string, tpm: bool, sshHostPublicKeys: list<string>, services: record>
-    secrets: list<record<name: string, rotate: string>>
-    sshHostKeys: list<record<path: path, args: list<string>>>
-    stateRoot: string
->]: nothing -> record {
+# Merge the deploy manifest into a deployable host.
+def parse-host-manifest [
+    h: record # From parse-host-name
+    manifest: record<
+        facts: record<deploy: string, tpm: bool, sshHostPublicKeys: list<string>, services: record>
+        secrets: list<record<name: string, rotate: string>>
+        sshHostKeys: list<record<path: path, args: list<string>>>
+        stateRoot: string
+    > # proesmans.deploy.manifest of the host, as modules/deploy/default.nix builds it
+]: nothing -> record {
+    # NOTE; nushell checks the shape at runtime, so a change on the Nix side fails here, before a target is touched.
     if $manifest.facts.deploy == "none" {
         error make { msg: $"($h.name) has `deploy = \"none\"`: not a deployable host" }
     }
-    let with_file = {|entry| $entry | merge (parse-secret $h $entry.name) }
+    let with_file = {|entry| $entry | merge (parse-secret-name $h $entry.name) }
     let secrets = $manifest.secrets | each $with_file
     $h | merge $manifest | merge { secrets: $secrets }
 }
 
-def load-host [name: string]: nothing -> record {
-    let h = parse-host $name
+# Load a deployable host.
+def load-host [
+    name: string # Host name, like beta for beta.nix
+]: nothing -> record {
+    let h = parse-host-name $name
     parse-host-manifest $h (^nix-instantiate --eval --strict --json $h.entrypoint --attr system.config.proesmans.deploy.manifest | from json)
 }
 
-# Hosts with an entrypoint <host>.nix and a deploy fact other than none.
+# List the deployable hosts.
 def deployable-hosts []: nothing -> list<string> {
     ^nix-instantiate --eval --strict --json --expr "import ./modules/facts/facts.nix { }"
     | from json
@@ -145,8 +165,8 @@ def deployable-hosts []: nothing -> list<string> {
     | each {|row| $row.host }
 }
 
-# The secrets to push to the host. Fails before the target is touched when one was never created.
-def parse-deliverable-secrets [h: record]: nothing -> list<record<name: string, file: string>> {
+# List the secrets of a host, failing when one was never created.
+def deliverable-secrets [h: record]: nothing -> list<record<name: string, file: string>> {
     $h.secrets | each {|declared_secret|
         if not ($declared_secret.file | path exists) {
             error make { msg: $"($declared_secret.file) is missing: create it with deploy.nu edit-secret ($h.name) ($declared_secret.name)" }
@@ -155,7 +175,7 @@ def parse-deliverable-secrets [h: record]: nothing -> list<record<name: string, 
     }
 }
 
-# Merge values into the host's discovered.json; each step owns its keys, so steps never clobber each other.
+# Merge values into the discovered.json of a host.
 def record-discovered [h: record, values: record] {
     let existing = if ($h.discovered_file | path exists) { open $h.discovered_file } else { {} }
     $existing | merge $values | to json --indent 2 | save --force $h.discovered_file
@@ -164,22 +184,24 @@ def record-discovered [h: record, values: record] {
 ## Secrets
 #
 
-# The public keys of a recipients file: every line but blanks and # comments, unvalidated; rage rejects bad keys when it
-# uses them.
+# List the public keys of an age recipients file.
 def read-age-recipients-file [file: path]: nothing -> list<string> {
     open --raw $file | lines | where {|line| $line != "" and not ($line | str starts-with "#") }
 }
 
-# A key pair from its private key. rage-keygen derives the public key and so validates the private key; its error is
-# replaced by one naming `what`, so the private key can never be echoed in a message.
-def age-key-pair [private_key: string, what: string]: nothing -> record<private: string, public: string> {
+# Derive the key pair of an age private key.
+def age-key-pair [
+    private_key: string
+    what: string # Name of the key for the user, like "the master private key"
+]: nothing -> record<private: string, public: string> {
     let public_key = try { $private_key | ^rage-keygen -y | str trim } catch { error make { msg: $"($what) is not an age private key" } } # -y: derive the public key
     { private: $private_key, public: $public_key }
 }
 
-# Unlock the master key pair from DEPLOY_MASTER_PRIVATE_KEY_FILE (rage asks for its passphrase) or a prompt, and refuse a
-# key not listed in the master public keys file. With --optional, Enter returns null for a lost key.
-def unlock-master [--optional]: nothing -> any {
+# Unlock the master key pair.
+def unlock-master [
+    --optional # Enter at the prompt returns null, for a master private key that is lost
+]: nothing -> any {
     let master_private_key = if ($env.DEPLOY_MASTER_PRIVATE_KEY_FILE? | is-not-empty) {
         ^rage --decrypt $env.DEPLOY_MASTER_PRIVATE_KEY_FILE
     } else {
@@ -197,9 +219,12 @@ def unlock-master [--optional]: nothing -> any {
     $master
 }
 
-# Write a host key pair into dir: the private key encrypted to the master public keys, the public key in plain text.
-# Writing to a dir other than the host secrets folder stages a replacement.
-def save-host-key-pair [dir: path, host_private_key: string, master_public_keys_file: path] {
+# Save a host key pair into dir.
+def save-host-key-pair [
+    dir: path # The host secrets folder, or a staging folder for a replacement
+    host_private_key: string
+    master_public_keys_file: path
+] {
     let encrypted_host_private_key_file = $dir | path join $"($HOST_KEY_NAME).age"
     let host_public_key_file = $dir | path join $"($HOST_KEY_NAME).recipient"
     let host_public_key = $host_private_key | ^rage-keygen -y | str trim # -y: derive the public key
@@ -207,21 +232,20 @@ def save-host-key-pair [dir: path, host_private_key: string, master_public_keys_
     $"($host_public_key)\n" | save --force $host_public_key_file
 }
 
-# Decrypt the host private key, and refuse it when it does not match the committed host public key: the secrets are
-# encrypted to that public key, so a mismatched private key could not open them.
+# Decrypt the host private key of a host.
 def open-host-private-key [h: record, master: record<private: string, public: string>]: nothing -> string {
     let host_private_key = decrypt-as $h.host_private_key_file $master.private | collect
     let derived_host_public_key = $host_private_key | ^rage-keygen -y | str trim # -y: derive the public key
     let recorded_host_public_key = open --raw $h.host_public_key_file | str trim
     if $derived_host_public_key != $recorded_host_public_key {
-        error make { msg: $"the host public key of ($h.name), ($h.host_public_key_file), does not match its host private key, ($h.host_private_key_file)" }
+        error make { msg: $"the host public key of ($h.name), ($h.host_public_key_file), does not match its host private key, ($h.host_private_key_file): the secrets of ($h.name) are encrypted to that public key, so this private key cannot open them" }
     }
     $host_private_key
 }
 
-# The host private key, creating the host key pair on first use. Creating it only needs the master public keys, so the
-# master private key is asked for only to decrypt an existing one.
+# Return the host private key, making the host key pair on first use.
 def host-private-key [h: record]: nothing -> string {
+    # NOTE; Making a key pair needs only the master public keys: the master private key only decrypts an existing one.
     if ($h.host_private_key_file | path exists) {
         return (open-host-private-key $h (unlock-master))
     }
@@ -237,16 +261,16 @@ def host-private-key [h: record]: nothing -> string {
     $host_private_key
 }
 
-# Decrypt to a byte stream, meant to be piped straight into its consumer.
+# Decrypt a file with a private key.
 def decrypt-as [encrypted_file: path, private_key: string] {
     $private_key | ^rage --decrypt --identity - $encrypted_file
 }
 
-# Encrypt stdin to every public key in public_keys_file. Writes a partial file and renames it, so an interrupted run
-# never leaves a truncated .age file. Overwrites without asking.
+# Encrypt stdin into encrypted_file for every public key in public_keys_file.
 def encrypt-to [encrypted_file: path, public_keys_file: path] {
     let plaintext = $in
     mkdir ($encrypted_file | path dirname)
+    # NOTE; Written to a partial file and renamed, so an interrupted run never leaves a truncated .age file.
     let partial_file = $"($encrypted_file).tmp"
     try {
         $plaintext | ^rage --encrypt --recipients-file $public_keys_file --output $partial_file
@@ -256,7 +280,7 @@ def encrypt-to [encrypted_file: path, public_keys_file: path] {
     }
 }
 
-# git is the undo of a failed rotation, so it has to be clean where the rotation writes.
+# Fail when the master public keys or the host secrets have uncommitted changes.
 def git-guard [] {
     let dirty = ^git status --porcelain -- $MASTER_PUBLIC_KEYS_FILE ':(glob)modules/personality/*/secrets/**' | str trim
     if ($dirty | is-not-empty) {
@@ -266,34 +290,43 @@ def git-guard [] {
 
 ## SSH
 #
-# NOTE; ssh cannot pass an argument list: the client joins the words into one string, and the remote login shell splits
-# it again (`$SHELL -c <string>`). That is the protocol, not a choice of deploy.nu.
+# NOTE; An ssh client cannot pass an argument list: it joins the words into one string, and the remote login shell
+# splits it again (`$SHELL -c <string>`).
 #
 # REF; RFC 4254 section 6.5 (the "exec" request), sshd(8) LOGIN PROCESS
 #
 # WARN; So every word sent must survive that round trip unchanged: only words written in this file, secret names
-# (parse-secret), base64, and credential names the target listed itself. Anything else travels on stdin or as base64.
-# Options are written here and no operand starts with -, so the remote program never mistakes an operand for an option.
+# (parse-secret-name), base64, and credential names the target listed itself. Anything else travels on stdin or as
+# base64. Options are written here and no operand starts with -, so the remote program never mistakes an operand for an
+# option.
 #
 # A session describes how to reach the target:
 #   ssh      the `ssh … <login>` argv
 #   as_root  the argv prefix that runs a program of the target system as root
 #   bin      where the target system keeps its programs
 
-# Run argv, written in this file, as the login user; the pipeline input is its stdin.
-def --wrapped ssh-run [session: record, ...argv: string] {
+# Run a command on the target as the login user, with the pipeline input as its stdin.
+def --wrapped ssh-run [
+    session: record
+    ...argv: string # Only words that survive the remote shell unchanged, see the SSH section
+] {
     run-external ...$session.ssh ...$argv
 }
 
-# Run a program of the target system as root; the pipeline input is its stdin. The programs are those of
-# proesmans.deploy.helpers and the system itself.
-def ssh-run-as-root [session: record, program: string, ...operands: string] {
+# Run a program of the target system as root, with the pipeline input as its stdin.
+def ssh-run-as-root [
+    session: record
+    program: string # A program of proesmans.deploy.helpers or of the system
+    ...operands: string # Only words that survive the remote shell unchanged, see the SSH section
+] {
     run-external ...$session.ssh ...$session.as_root $"($session.bin)/($program)" ...$operands
 }
 
-# Run a check whose exit code is the answer, returning the result instead of failing. Exit 255 means ssh itself failed,
-# which stays an error.
-def --wrapped ssh-probe [session: record, ...argv: string]: nothing -> record {
+# Run a check on the target and return its result, failing only when ssh itself fails.
+def --wrapped ssh-probe [
+    session: record
+    ...argv: string # A check whose exit code is the answer, other than 255
+]: nothing -> record {
     let result = do { ssh-run $session ...$argv } | complete
     if $result.exit_code == 255 {
         error make { msg: $"ssh failed: ($result.stderr | str trim)" }
@@ -301,28 +334,29 @@ def --wrapped ssh-probe [session: record, ...argv: string]: nothing -> record {
     $result
 }
 
-# Log in to the installer; ssh-run-as-root runs inside the installed system mounted at /mnt. Host keys are not pinned
-# because the installer makes new ones on every boot.
-# Each run makes a throwaway login key in the run directory and authorizes it with ssh-copy-id. ssh-copy-id logs in with
-# your own keys (an ssh-agent or your default identities), or else asks once for the password you set for the account on
-# the installer console (passwd). nixos-anywhere uses the same key and later copies it to root, so nothing asks again.
-def installer-session [installer: string, dir: path]: nothing -> record {
+# Open a session on the installer.
+def installer-session [
+    installer: string # ssh destination of the booted installer, like nixos@bootstrap.local
+    dir: path # The run directory, which holds the login key
+]: nothing -> record {
     let options = ["-o" "ConnectTimeout=10" "-o" "UserKnownHostsFile=/dev/null" "-o" "StrictHostKeyChecking=no" "-o" "LogLevel=ERROR"]
     let identity = $dir | path join "installer-login"
-    # WARN; Never hand nixos-anywhere a key of yours: the bootstrap ISO already trusts it via /etc/ssh/authorized_keys.d,
-    # so its ssh-copy-id writes nothing to ~/.ssh/authorized_keys, and its `cp ~/.ssh/authorized_keys /root/.ssh || true`
-    # leaves root without a key. A fresh key always gets written.
+    # WARN; Never hand nixos-anywhere a key of yours: the bootstrap ISO already trusts it via
+    # /etc/ssh/authorized_keys.d, so its ssh-copy-id writes nothing to ~/.ssh/authorized_keys, and its
+    # `cp ~/.ssh/authorized_keys /root/.ssh || true` leaves root without a key. A fresh key always gets written.
     ^ssh-keygen -q -t ed25519 -N "" -C "deploy.nu installer login" -f $identity # -N "": no passphrase
     let session = {
         # NOTE; BatchMode fails instead of prompting, so a login key that was not authorized surfaces as an error.
         ssh: ["ssh" "-o" "BatchMode=yes" "-o" "IdentitiesOnly=yes" "-i" $identity ...$options $installer]
+        # NOTE; Runs programs inside the installed system mounted at /mnt.
         as_root: ["sudo" "--non-interactive" "/run/current-system/sw/bin/nixos-enter" "--root" "/mnt" "--"]
         bin: "/nix/var/nix/profiles/system/sw/bin"
         identity: $identity
     }
-    print $"Authorizing a login key on ($installer): without a key of yours it accepts, type the password you set for the account \(passwd on the installer console)"
-    # WARN; ssh-copy-id needs ~/.ssh for scratch files, so it runs with HOME in the run directory. ssh reads ~/.ssh from
-    # the password database, not HOME, so your own keys still log in.
+    print $"Connecting to ($installer) without checking its host key: the installer makes a new one on every boot"
+    print $"Authorizing a login key on ($installer): without a key of yours it accepts, type the password you set for the account \(passwd on the installer console). It is asked only once: nixos-anywhere reuses this key"
+    # WARN; The ssh-copy-id script needs ~/.ssh for scratch files, so it runs with HOME in the run directory. ssh reads
+    # ~/.ssh from the password database, not HOME, so your own keys still log in.
     let copy_home = $dir | path join "ssh-copy-id-home"
     mkdir ($copy_home | path join ".ssh")
     with-env { HOME: $copy_home } { ^ssh-copy-id -i $identity ...$options $installer }
@@ -332,9 +366,12 @@ def installer-session [installer: string, dir: path]: nothing -> record {
     $session
 }
 
-# Log in to the running host (ssh destination login) with your own keys (an ssh-agent or default identities; BatchMode
-# never prompts), trusting only its committed sshd host keys. The account needs passwordless sudo.
-def host-session [h: record, login: string, dir: path]: nothing -> record {
+# Open a session on the running host.
+def host-session [
+    h: record
+    login: string # ssh destination of an account that accepts your own keys and has passwordless sudo
+    dir: path # The run directory, which holds the known_hosts file
+]: nothing -> record {
     let keys = $h.facts.sshHostPublicKeys
     if ($keys | is-empty) {
         error make { msg: $"($h.name) has no recorded sshd host keys: install records them" }
@@ -352,7 +389,13 @@ def host-session [h: record, login: string, dir: path]: nothing -> record {
     }
 }
 
-def connect [h: record, target: string, installer: bool, dir: path]: nothing -> record {
+# Open a session on the target of a command.
+def target-session [
+    h: record
+    target: string # ssh destination of the running host, or of the installer when installer is set
+    installer: bool
+    dir: path
+]: nothing -> record {
     if $installer {
         installer-session $target $dir
     } else {
@@ -363,9 +406,13 @@ def connect [h: record, target: string, installer: bool, dir: path]: nothing -> 
 ## Steps on a target
 #
 
-# Push the secrets as credentials, then remove the credentials the configuration no longer names, so the host holds
-# exactly what the repository declares. host_private_key is null only when there are no secrets.
-def deliver-secrets [h: record, secrets: list<record<name: string, file: string>>, session: record, host_private_key: any] {
+# Make the credentials of a host match its secrets.
+def deliver-secrets [
+    h: record
+    secrets: list<record<name: string, file: string>> # From deliverable-secrets
+    session: record
+    host_private_key: any # Null only when secrets is empty
+] {
     for secret in $secrets {
         decrypt-as $secret.file $host_private_key | ssh-run-as-root $session deploy-store-credential $secret.name
         print $"Stored ($secret.name) on ($h.name)"
@@ -379,10 +426,10 @@ def deliver-secrets [h: record, secrets: list<record<name: string, file: string>
     }
 }
 
-# Record what the target reports (NICs, virtualization) in discovered.json, which is generated, never edited by hand.
-# A NIC is an ethernet interface with a parent bus (PCI, vmbus, usb; not bridges, tunnels, veth), keyed by name, with the
-# permanent MAC when the driver reports it.
+# Record the hardware of a host in its discovered.json.
 def record-hardware [h: record, session: record] {
+    # NOTE; A NIC is an ethernet interface with a parent bus (PCI, vmbus, usb; not bridges, tunnels, veth), keyed by
+    # name, with the permanent MAC when the driver reports it.
     # WARN; Assumes the installer names NICs like the installed system when both run the same kernel and udev rules.
     let nics = ssh-run $session ip -details -json link
         | from json
@@ -393,50 +440,75 @@ def record-hardware [h: record, session: record] {
     record-discovered $h { nics: $nics, virtualization: $virtualization }
 }
 
-# Generate a host key from the manifest at its path below tree; returns the public key as "<type> <base64>", without the
-# comment.
-def new-ssh-host-key [tree: path, key: record]: nothing -> string {
+# Generate an ssh host key below tree and return its public key.
+def new-ssh-host-key [
+    tree: path # The root the key path is relative to
+    key: record # An entry of sshHostKeys in the manifest
+]: nothing -> string {
     let file = $tree | path join ($key.path | str trim --left --char "/")
     mkdir ($file | path dirname)
     ^ssh-keygen -q ...$key.args -N "" -f $file # -N "": no passphrase
     ^ssh-keygen -y -f $file | str trim | split row " " | first 2 | str join " " # -y: print the public key of the private key file
 }
 
+# Build an attribute of the entrypoint of a host and return its store path; the end of its output shows when it fails.
+def build-host-attr [
+    h: record
+    attr: string # Attribute path below the entrypoint, like system.config.system.build.toplevel
+]: nothing -> string {
+    # NOTE; nix-build reports every derivation it builds and every path it fetches: on the terminal they bury the steps
+    # of deploy.nu.
+    let result = do { ^nix-build $h.entrypoint --attr $attr --no-out-link } | complete
+    if $result.exit_code != 0 {
+        print --stderr $"nix-build of ($attr) failed; the end of its output:"
+        print --stderr ($result.stderr | lines | last 40 | str join "\n")
+        error make { msg: $"building ($attr) of ($h.name) failed" }
+    }
+    $result.stdout | str trim
+}
+
+# Run nixos-anywhere with its output in a log, showing only its step headings; the end of the log shows when it fails.
+def --wrapped run-nixos-anywhere [
+    log: path # In the run directory
+    ...args: string
+] {
+    # NOTE; disko traces every command (set -x, hardcoded upstream) and the install lists every store path it copies:
+    # on the terminal they bury the steps of deploy.nu. The log lives in the run directory and goes with it.
+    # NOTE; Empty stdin: with a terminal there, nixos-anywhere asks ssh for a remote tty, which writes CRLF lines.
+    try {
+        null | ^nixos-anywhere ...$args o+e>| tee { save --append --raw $log } | lines | each {|line|
+            let step = $line | parse --regex '^### (?<step>.*) ###$'
+            if ($step | is-not-empty) {
+                print $"  nixos-anywhere: ($step.0.step)"
+            }
+        } | ignore
+    } catch {|err|
+        print --stderr "nixos-anywhere failed; the end of its output:"
+        print --stderr (open --raw $log | lines | last 40 | str join "\n")
+        $err | error make { msg: "nixos-anywhere failed" }
+    }
+}
+
 ## Commands
 #
 
-# Provision a machine booted with the bootstrap ISO: install, finish the installed system before its first boot, reboot
-# into it.
-#
-# Flow:
-#   1. Locally, before the target is touched: make the host key pair when it is missing (asks for your master private key
-#      when the host key pair exists and the host has secrets), build the disko script and the system.
-#   2. Log in to the installer with a login key made for this run; ssh-copy-id authorizes it with
-#      your own key, or asks for the password of the account once. Check that it is the installer, and that it has a TPM
-#      when the facts say so.
-#   3. nixos-anywhere partitions and installs. Its inputs (sshd host keys, machine-id) are staged in the private run
-#      directory and deleted as soon as it is done.
-#   4. In the installed system, still mounted at /mnt: record the sshd host keys, push the secrets, record the hardware.
-#   5. Reboot into the installed system.
-# When a step of 4 fails, the installed system stays mounted: retry it with push-secrets --installer or record-hardware
-# --installer, then reboot the installer by hand.
+# Install a host on a machine booted from the bootstrap ISO.
 @example "Provision beta on the booted bootstrap ISO" "deploy.nu install beta nixos@bootstrap.local"
 def "main install" [
-    host: string # Host entrypoint at the repository root, <host>.nix
-    installer: string # ssh destination of the booted installer, passed to ssh as is, like nixos@bootstrap.local
+    host: string # Host name, like beta for beta.nix
+    installer: string # ssh destination of the booted installer, like nixos@bootstrap.local
 ] {
     in-repo {|tmpdir|
-        # 1. Local work.
         let h = load-host $host
-        let secrets = parse-deliverable-secrets $h
-        # Null for a host without secrets: it has nothing to decrypt, so it needs no host key pair and never asks for the
-        # master private key.
+        print $"[1/5] Preparing ($h.name) locally: the missing keys, the disko script and the system"
+        let secrets = deliverable-secrets $h
+        # NOTE; Without secrets there is nothing to decrypt: no host key pair, no master private key.
         let host_private_key = if ($secrets | is-empty) { null } else { host-private-key $h }
         print $"Building ($h.name)"
-        let disko = ^nix-build $h.entrypoint --attr system.config.system.build.diskoScript --no-out-link | str trim
-        let toplevel = ^nix-build $h.entrypoint --attr system.config.system.build.toplevel --no-out-link | str trim
+        let disko = build-host-attr $h system.config.system.build.diskoScript
+        let toplevel = build-host-attr $h system.config.system.build.toplevel
 
-        # 2. The installer.
+        print $"[2/5] Logging in to the installer ($installer)"
         let installer_session = installer-session $installer $tmpdir
         let os_release = ssh-run $installer_session cat /etc/os-release | lines
         if not ($os_release | any {|line| $line =~ '^VARIANT_ID=.*installer' }) {
@@ -447,10 +519,10 @@ def "main install" [
             error make { msg: $"($installer) has no TPM 2.0 \(/dev/tpmrm0), and the facts of ($h.name) say it has one" }
         }
 
-        # 3. nixos-anywhere's plaintext inputs, deleted when it ends.
+        print "[3/5] Partitioning and installing: the plaintext inputs stay in the private run directory until nixos-anywhere is done"
         let stage = $tmpdir | path join "install"
-        # NOTE; extra-files is copied into the installed root, modes kept, before nixos-install runs, so the boot entries already
-        # carry this machine-id.
+        # NOTE; The extra-files tree is copied into the installed root, modes kept, before nixos-install runs, so the
+        # boot entries already carry this machine-id.
         let tree = $stage | path join "extra-files"
         # Host state lives below the state root, which an ephemeral root restores at boot.
         let state_tree = $tree | path join ($h.stateRoot | str trim --left --char "/")
@@ -462,84 +534,88 @@ def "main install" [
         ^find $tree -type d -exec chmod 0755 "{}" +
         ^chmod 0444 $machine_id_file
         let substitute = if $h.facts.deploy == "push" { ["--no-substitute-on-destination"] } else { [] }
+        let anywhere_log = $tmpdir | path join "nixos-anywhere.log"
         print $"Installing ($h.name) with machine-id ($machine_id)"
-        # WARN; Keep kexec in --phases: without it nixos-anywhere logs in as root right away, which has no key on the ISO. On
-        # the installer the phase is a no-op.
+        # WARN; Keep kexec in --phases: without it nixos-anywhere logs in as root right away, which has no key on the
+        # ISO. On the installer the phase is a no-op.
         try {
-            ^nixos-anywhere --phases kexec,disko,install -i $installer_session.identity ...$substitute --extra-files $tree --store-paths $disko $toplevel $installer
+            run-nixos-anywhere $anywhere_log --phases kexec,disko,install -i $installer_session.identity ...$substitute --extra-files $tree --store-paths $disko $toplevel $installer
         } finally {
             rm --recursive --force $stage
         }
 
-        # 4. The installed system, before its first boot. sshd host keys first: every later session verifies them.
-        record-discovered $h { sshHostPublicKeys: $sshd_public_keys }
-        print $"Recorded the sshd host keys of ($h.name): commit discovered.json"
-        deliver-secrets $h $secrets $installer_session $host_private_key
-        record-hardware $h $installer_session
-        print $"Recorded the hardware of ($h.name): commit discovered.json"
+        print $"[4/5] Finishing ($h.name) in the installed system mounted at /mnt: sshd host keys, secrets, hardware"
+        try {
+            # NOTE; sshd host keys first: every later session verifies them.
+            record-discovered $h { sshHostPublicKeys: $sshd_public_keys }
+            print $"Recorded the sshd host keys of ($h.name): commit discovered.json"
+            deliver-secrets $h $secrets $installer_session $host_private_key
+            record-hardware $h $installer_session
+            print $"Recorded the hardware of ($h.name): commit discovered.json"
+        } catch {|err|
+            $err | error make {
+                msg: $"finishing ($h.name) failed; the installed system stays mounted at /mnt on ($installer)"
+                help: $"retry the failed step with deploy.nu push-secrets or record-hardware ($h.name) ($installer) --installer, then reboot the installer by hand"
+            }
+        }
 
-        # 5. First boot.
-        ^nixos-anywhere --phases kexec,reboot -i $installer_session.identity --store-paths $disko $toplevel $installer
+        print $"[5/5] Rebooting into ($h.name)"
+        run-nixos-anywhere $anywhere_log --phases kexec,reboot -i $installer_session.identity --store-paths $disko $toplevel $installer
     }
 }
 
-# Deliver the secrets of the host as systemd credentials (proesmans.secrets) and remove the ones the configuration no
-# longer names; run after edit-secret to roll a new value out. Targets the running host, or with --installer the installer
-# with the installed system mounted at /mnt. Asks for your master private key only when the host has secrets.
+# Push the secrets of a host, and remove the credentials it no longer declares.
 @example "Push the secrets of builder" "deploy.nu push-secrets builder builder.local"
 def "main push-secrets" [
-    host: string # Host entrypoint at the repository root, <host>.nix
-    target: string # ssh destination of the running host, or of the installer with --installer; passed to ssh as is
-    --installer # The target is the installer, with the installed system mounted at /mnt
+    host: string # Host name, like beta for beta.nix
+    target: string # ssh destination of the host, or of the installer with --installer
+    --installer # The target is the installer
 ] {
     in-repo {|tmpdir|
         let h = load-host $host
-        let secrets = parse-deliverable-secrets $h
-        let session = connect $h $target $installer $tmpdir
+        let secrets = deliverable-secrets $h
+        let session = target-session $h $target $installer $tmpdir
         let host_private_key = if ($secrets | is-empty) { null } else { host-private-key $h }
         deliver-secrets $h $secrets $session $host_private_key
     }
 }
 
-# Record the MAC address of every physical NIC and the virtualization in modules/personality/<host>/discovered.json.
-# Works on the installer (--installer) and the installed system.
+# Record the hardware of a host in its discovered.json.
 @example "Record the facts of the installed builder" "deploy.nu record-hardware builder builder.local"
 def "main record-hardware" [
-    host: string # Host entrypoint at the repository root, <host>.nix
-    target: string # ssh destination of the running host, or of the installer with --installer; passed to ssh as is
+    host: string # Host name, like beta for beta.nix
+    target: string # ssh destination of the host, or of the installer with --installer
     --installer # The target is the installer
 ] {
     in-repo {|tmpdir|
         let h = load-host $host
-        record-hardware $h (connect $h $target $installer $tmpdir)
-        print $"Recorded what ($target) reports in ($h.discovered_file): commit it"
+        record-hardware $h (target-session $h $target $installer $tmpdir)
+        print $"Recorded what ($target) reports in ($h.discovered_file): commit it. deploy.nu writes this file, do not edit it by hand"
     }
 }
 
-# Create or edit one secret of a host in $env.EDITOR, stored encrypted to the host public key in
-# modules/personality/<host>/secrets/<name>.age. Creates the host key pair when missing, otherwise asks for your master
-# private key. The editor works on a decrypted copy in the private run directory, deleted when it exits; its own swap and
-# backup files are its business. A trailing newline is not part of the value.
+# Create or edit a secret of a host in $EDITOR.
 @example "Replace the log webhook URL of builder" "deploy.nu edit-secret builder discord-log-webhook"
 def "main edit-secret" [
-    host: string # The folder modules/personality/<host> that holds the secret
-    name: string # The name of the secret, its file is secrets/<name>.age in that folder
+    host: string # Host name, like beta for beta.nix
+    name: string # A secret the host declares in proesmans.secrets
 ] {
     in-repo {|tmpdir|
-        let h = parse-host $host
-        let secret = parse-secret $h $name
+        let h = parse-host-name $host
+        let secret = parse-secret-name $h $name
         let host_private_key = host-private-key $h
-        let plaintext_buffer = $tmpdir | path join $secret.name
+        let plaintext_file = $tmpdir | path join $secret.name
         if ($secret.file | path exists) {
-            decrypt-as $secret.file $host_private_key | save --raw $plaintext_buffer
+            decrypt-as $secret.file $host_private_key | save --raw $plaintext_file
         } else {
-            touch $plaintext_buffer
+            touch $plaintext_file
         }
-        let checksum_before_edit = open --raw $plaintext_buffer | hash sha256
+        let checksum_before_edit = open --raw $plaintext_file | hash sha256
         let editor = $env.EDITOR? | default "vi" | split row " " | where {|word| $word != "" }
-        run-external ...$editor $plaintext_buffer
+        print $"Editing a decrypted copy of ($secret.name), deleted when the editor exits; the editor's own swap and backup files are not, keep them off disk. A trailing newline is not part of the value"
+        run-external ...$editor $plaintext_file
         # NOTE; Editors append a newline: strip it so it is neither part of the value nor a change.
-        let new_value = open --raw $plaintext_buffer | str replace --regex '\r?\n$' ''
+        let new_value = open --raw $plaintext_file | str replace --regex '\r?\n$' ''
         if ($new_value | hash sha256) == $checksum_before_edit {
             print $"($secret.file) unchanged"
             return
@@ -552,15 +628,14 @@ def "main edit-secret" [
     }
 }
 
-# Replace the host key pair of a host and re-encrypt its secrets to the new host public key. Asks for your master private
-# key. Everything is staged before a file is replaced, so a failure leaves the repository untouched.
+# Rotate the host key pair of a host.
 @example "Replace the host key pair of builder" "deploy.nu rotate-host-key-pair builder"
 def "main rotate-host-key-pair" [
-    host: string # The folder modules/personality/<host> that holds the host key pair
+    host: string # Host name, like beta for beta.nix
 ] {
     in-repo {|tmpdir|
         git-guard
-        let h = parse-host $host
+        let h = parse-host-name $host
         if not ($h.host_private_key_file | path exists) {
             error make { msg: $"($h.name) has no host key pair yet: edit-secret or install makes it" }
         }
@@ -584,13 +659,10 @@ def "main rotate-host-key-pair" [
     }
 }
 
-# Replace the master key pair: re-encrypt the host private keys to the new master public keys; the secrets stay as they
-# are, thanks to the host key layer. Asks for the current master private key and a new one, or takes the new master
-# public keys from --new-master-public-keys (several, or hardware keys). Commits nothing; git undoes a run that failed
-# halfway.
+# Rotate the master key pair.
 @example "Swap the master key pair" "deploy.nu rotate-master-key-pair"
 def "main rotate-master-key-pair" [
-    --new-master-public-keys: path # A file of new master public keys (age recipients), one per line, instead of a new master private key that is asked for
+    --new-master-public-keys: path # Recipients file of the new master public keys, instead of a typed new master private key
 ] {
     # Expand before the run changes to the repository root.
     let new_master_public_keys_file = if $new_master_public_keys == null { null } else { $new_master_public_keys | path expand }
@@ -613,26 +685,27 @@ def "main rotate-master-key-pair" [
         let staged_master_public_keys_file = $tmpdir | path join "master.recipients"
         let master_public_keys_file_contents = [$MASTER_PUBLIC_KEYS_HEADER ...$new_master_public_keys] | str join "\n" | $"($in)\n"
         $master_public_keys_file_contents | save --force $staged_master_public_keys_file
-        for encrypted_host_private_key_file in (glob $"modules/personality/*/secrets/($HOST_KEY_NAME).age") {
-            decrypt-as $encrypted_host_private_key_file $old_master.private | encrypt-to $encrypted_host_private_key_file $staged_master_public_keys_file
+        try {
+            for encrypted_host_private_key_file in (glob $"modules/personality/*/secrets/($HOST_KEY_NAME).age") {
+                decrypt-as $encrypted_host_private_key_file $old_master.private | encrypt-to $encrypted_host_private_key_file $staged_master_public_keys_file
+            }
+            $master_public_keys_file_contents | save --force $MASTER_PUBLIC_KEYS_FILE
+        } catch {|err|
+            $err | error make {
+                msg: "re-encrypting the host private keys failed halfway"
+                help: $"undo the run with git restore ($MASTER_PUBLIC_KEYS_FILE) modules/personality/*/secrets"
+            }
         }
-        $master_public_keys_file_contents | save --force $MASTER_PUBLIC_KEYS_FILE
         print $"Master public keys are now ($new_master_public_keys | str join ', '): commit ($MASTER_PUBLIC_KEYS_FILE) and modules/personality/*/secrets. The old master private key and the git history still open the old host private keys: use reset-all-secrets when it leaked."
     }
 }
 
-# Start all secrets over: to set up the master key pair, or for a leaked or lost master private key. Asks for the current
-# master private key (Enter when it is lost) and a new one, then for every deployable host:
-#   - makes a new host key pair;
-#   - asks again for every secret (third-party issued, proesmans.secrets), printing where to rotate it; Enter keeps the
-#     current value when the current master private key opens it.
-# Then it replaces every secrets folder, which deletes the files no host names. Commits nothing. Refuses uncommitted secret
-# changes so git can undo a run that fails halfway; everything is staged before anything is deleted.
-# GOTCHA; a deployed host keeps its old secrets: push-secrets to the hosts listed at the end.
+# Start all secrets over, for the first setup or when the master private key leaked or is lost.
 @example "Create the secrets, or start them over" "deploy.nu reset-all-secrets"
 def "main reset-all-secrets" [] {
     in-repo {|tmpdir|
         git-guard
+        print "Starting all secrets over: the master key pair, and the host key pair and secrets of every deployable host. Nothing is replaced before every answer is in; then the files no deployable host names are deleted"
         let old_master = if ($MASTER_PUBLIC_KEYS_FILE | path exists) { unlock-master --optional } else { null }
         let new_master = age-key-pair (input --suppress-output "new master private key: ") "the new master private key"
         if $old_master != null and $old_master.public == $new_master.public {
@@ -670,13 +743,20 @@ def "main reset-all-secrets" [] {
         }
 
         # Everything is answered: replace.
-        for host_secrets_dir in (glob modules/personality/*/secrets) {
-            rm --recursive --force $host_secrets_dir
+        try {
+            for host_secrets_dir in (glob modules/personality/*/secrets) {
+                rm --recursive --force $host_secrets_dir
+            }
+            for h in $hosts {
+                ^mv ($stage | path join $h.name) $h.secrets_dir
+            }
+            ^mv --force $staged_master_public_keys_file $MASTER_PUBLIC_KEYS_FILE
+        } catch {|err|
+            $err | error make {
+                msg: "replacing the secrets failed halfway"
+                help: $"undo the run with git restore and git clean on ($MASTER_PUBLIC_KEYS_FILE) and modules/personality/*/secrets"
+            }
         }
-        for h in $hosts {
-            ^mv ($stage | path join $h.name) $h.secrets_dir
-        }
-        ^mv --force $staged_master_public_keys_file $MASTER_PUBLIC_KEYS_FILE
 
         print $"Master public key is now ($new_master.public): commit ($MASTER_PUBLIC_KEYS_FILE) and modules/personality/*/secrets"
         if ($unset_secrets | is-not-empty) {
