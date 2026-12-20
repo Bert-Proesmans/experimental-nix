@@ -2,6 +2,7 @@
 {
   imports = [
     ./deploy
+    ./disko
     ./facts
     ./hyper-v.nix
     ./mdns
