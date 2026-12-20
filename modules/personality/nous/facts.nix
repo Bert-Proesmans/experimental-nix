@@ -4,7 +4,7 @@ in
 {
   domain = "alpha.proesmans.eu";
   deploy = "push";
-  # No LUKS in filesystems.nix.
+  # No LUKS and no tang fact (modules/encrypt).
   encrypted = false;
 
   services.ssh = {

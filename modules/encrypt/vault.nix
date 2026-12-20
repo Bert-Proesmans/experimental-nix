@@ -2,8 +2,8 @@
 #
 #   volume       | protection                                  | opened by                        | mounted at
 #   -------------|---------------------------------------------|----------------------------------|-----------------
-#   keys         | LUKS2, aes-xts + hmac-sha256 (authenticated)| the root key: the recovery       | /run/volume-keys,
-#                |                                             | passphrase (console)             | in the initrd only
+#   keys         | LUKS2, aes-xts + hmac-sha256 (authenticated)| the root key: tang, or the       | /run/volume-keys,
+#                |                                             | recovery passphrase (console)    | in the initrd only
 #   persistent   | LUKS2, aes-xts + hmac-sha256 (authenticated)| data key persistent-key          | /persistent
 #   /            | tmpfs                                       |                                  | /
 {
@@ -47,7 +47,7 @@ in
       "authenc"
       "hmac"
     ];
-    # NOTE; systemd-cryptsetup keeps an accepted passphrase in the user keyring of root for 150s, past
+    # NOTE; systemd-cryptsetup keeps an accepted passphrase, from tang or typed, in the user keyring of root for 150s, past
     # the switch to the host OS. The keys volume is the only volume that asks, so the cache serves nothing.
     boot.initrd.luks.devices.keys.crypttabExtraOpts = [ "password-cache=no" ];
     # NOTE; No wantedBy: every unit that reads a data key requires this mount (RequiresMountsFor= on the key file),
@@ -95,7 +95,7 @@ in
 
     ## Wait on the console
     #
-    # NOTE; The unlock waits forever on purpose: nobody typing is a state to sit in, not to fail.
+    # NOTE; The unlock waits forever on purpose: no tang server up and nobody typing is a state to sit in, not to fail.
     # The host layout sets tries=0 on the keys volume, and boot.initrd.luks.timeout (which powers off) stays unset.
   };
 }

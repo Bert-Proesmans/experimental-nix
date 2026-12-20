@@ -16,8 +16,8 @@ in
       default = volumeKeys;
       description = ''
         The keys of the volumes of this host with their role, collected from the disko layout. root: the key of the LUKS
-        volume named keys, typed in the initrd. data: on the keys volume as <keysDirectory>/<name>, opens another volume
-        during boot.
+        volume named keys, typed in the initrd when no tang server answers. data: on the keys volume as
+        <keysDirectory>/<name>, opens another volume during boot.
       '';
     };
   };

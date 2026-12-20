@@ -141,9 +141,11 @@ def parse-host-manifest [
         sshHostKeys: list<record<path: path, args: list<string>>>
         stateRoot: string
         preserved: record<directories: list<record<path: string, mode: string>>, files: list<string>>
+        binding: oneof<nothing, record<sss: oneof<nothing, record>, unarmed: list<string>>>
     > # proesmans.deploy.manifest of the host, as modules/deploy.nix builds it
 ]: nothing -> record {
     # NOTE; nushell checks the shape at runtime, so a change on the Nix side fails here, before a target is touched.
+    # binding.sss (proesmans.encrypt.unlock.binding) stays opaque: it is only forwarded to the target as JSON.
     if $manifest.facts.deploy == "none" {
         error make { msg: $"($h.name) has `deploy = \"none\"`: not a deployable host" }
     }
@@ -440,6 +442,38 @@ def deliver-secrets [
     }
 }
 
+# Write the unlock metadata of a host.
+def update-unlock [
+    h: record
+    session: record
+    opened_host_private_key: any # The host private key when the caller already opened it, or null to open it on need
+] {
+    if "tang" in ($h.facts.services | columns) {
+        let thumbprint = ssh-run-as-root $session tang-arm | str trim
+        record-discovered $h { tangThumbprint: $thumbprint }
+        print $"Recorded the tang thumbprint of ($h.name): commit discovered.json, then run deploy.nu update-unlock for the hosts that unlock from it"
+    }
+    if not $h.facts.encrypted {
+        return
+    }
+    if ($h.binding.unarmed | is-not-empty) {
+        print $"No tang thumbprint recorded yet, so left out for ($h.name): ($h.binding.unarmed | str join ', ')"
+    }
+    if $h.binding.sss == null {
+        print $"Fewer tang servers than the unlock threshold have a recorded thumbprint: the volumes of ($h.name) keep the recovery key only. Run deploy.nu update-unlock for its tang servers, then for ($h.name)"
+    } else {
+        # NOTE; The recovery passphrase authorizes the rebind and stays valid. sss is JSON, so it travels as base64.
+        let root_volume_key = $h.volumeKeys | where {|volume_key| $volume_key.role == "root" } | first
+        if not ($root_volume_key.file | path exists) {
+            error make { msg: $"($root_volume_key.file) is missing: ($h.name) runs with a root key that is not in the repository, restore the file" }
+        }
+        let host_private_key = if $opened_host_private_key == null { host-private-key $h } else { $opened_host_private_key }
+        let encoded_sss = $h.binding.sss | to json --raw | encode base64
+        decrypt-as $root_volume_key.file $host_private_key | ssh-run-as-root $session deploy-rebind-volumes $encoded_sss
+        print $"Bound the keys volume of ($h.name) to its tang servers: rerun deploy.nu update-unlock for ($h.name) when they change"
+    }
+}
+
 # Record the hardware of a host in its discovered.json.
 def record-hardware [h: record, session: record] {
     # NOTE; A NIC is an ethernet interface with a parent bus (PCI, vmbus, usb; not bridges, tunnels, veth), keyed by
@@ -607,18 +641,19 @@ def "main install" [
             rm --recursive --force $stage
         }
 
-        print $"[4/5] Finishing ($h.name) in the installed system mounted at /mnt: sshd host keys, secrets, hardware"
+        print $"[4/5] Finishing ($h.name) in the installed system mounted at /mnt: sshd host keys, secrets, unlock, hardware"
         try {
             # NOTE; sshd host keys first: every later session verifies them.
             record-discovered $h { sshHostPublicKeys: $sshd_public_keys }
             print $"Recorded the sshd host keys of ($h.name): commit discovered.json"
             deliver-secrets $h $secrets $installer_session $host_private_key
+            update-unlock $h $installer_session $host_private_key
             record-hardware $h $installer_session
             print $"Recorded the hardware of ($h.name): commit discovered.json"
         } catch {|err|
             $err | error make {
                 msg: $"finishing ($h.name) failed; the installed system stays mounted at /mnt on ($installer)"
-                help: $"retry the failed step with deploy.nu push-secrets or record-hardware ($h.name) ($installer) --installer, then reboot the installer by hand"
+                help: $"retry the failed step with deploy.nu push-secrets, update-unlock or record-hardware ($h.name) ($installer) --installer, then reboot the installer by hand"
             }
         }
 
@@ -640,6 +675,24 @@ def "main push-secrets" [
         let session = target-session $h $target $installer $tmpdir
         let host_private_key = if ($secrets | is-empty) { null } else { host-private-key $h }
         deliver-secrets $h $secrets $session $host_private_key
+    }
+}
+
+# Write the unlock metadata of a host.
+#
+# Run it for the tang servers first, then for the encrypted hosts that unlock from them.
+@example "Bind beta to its tang servers" "deploy.nu update-unlock beta beta.local"
+def "main update-unlock" [
+    host: string # Host name, like beta for beta.nix
+    target: string # ssh destination of the host, or of the installer with --installer
+    --installer # The target is the installer
+] {
+    in-repo {|tmpdir|
+        let h = load-host $host
+        if (not $h.facts.encrypted) and ("tang" not-in ($h.facts.services | columns)) {
+            error make { msg: $"($h.name) has no tang fact and is not encrypted: it has no unlock metadata" }
+        }
+        update-unlock $h (target-session $h $target $installer $tmpdir) null
     }
 }
 

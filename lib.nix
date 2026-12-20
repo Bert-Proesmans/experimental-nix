@@ -21,6 +21,26 @@ let
         options.nixpkgs.pkgs.isDefined -> !(config.nixpkgs.pkgs ? writeNushellApplication)
       ) [ packagesOverlay ];
     };
+
+  # The functions of this repository for its modules, which get them as the module argument proesmansLib.
+  proesmansLib = {
+    # The uri of a service fact (modules/facts/schema.nix): <scheme>://<host>:<port><path>.
+    #
+    # NOTE; nixpkgs lib has no uri builder.
+    # NOTE; RFC 3986: an IPv6 address in a uri goes in brackets; only an IPv6 address holds a colon.
+    uri =
+      {
+        scheme,
+        host,
+        port,
+        path ? "",
+        ...
+      }:
+      let
+        authority = if builtins.match ".*:.*" host != null then "[${host}]" else host;
+      in
+      "${scheme}://${authority}:${toString port}${path}";
+  };
 in
 {
   inherit packagesOverlay;
@@ -35,6 +55,9 @@ in
         pkgs = null; # Deprecated
 
         modules = [ overlayModule ] ++ (args.modules or [ ]);
+        specialArgs = (args.specialArgs or { }) // {
+          inherit proesmansLib;
+        };
       }
     );
 }
