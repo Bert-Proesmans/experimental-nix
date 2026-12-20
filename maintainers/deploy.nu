@@ -44,6 +44,8 @@ const MASTER_PUBLIC_KEYS_HEADER = "# Managed by maintainers/deploy.nu: the maste
 # validated text flows on.
 const HOST_NAME = '^(?<name>[a-z][a-z0-9-]*)$'
 const SECRET_NAME = '^(?<name>[A-Za-z0-9_][A-Za-z0-9_-]*)$'
+const STATE_PATH = '^(?<path>/[A-Za-z0-9._@+/-]*)$'
+const FILE_MODE = '^(?<mode>[0-7]{3,4})$'
 # Reserved: the host key pair is stored under this name, so no secret may use it.
 const HOST_KEY_NAME = "host-key"
 
@@ -137,7 +139,8 @@ def parse-host-manifest [
         secrets: list<record<name: string, rotate: string>>
         sshHostKeys: list<record<path: path, args: list<string>>>
         stateRoot: string
-    > # proesmans.deploy.manifest of the host, as modules/deploy/default.nix builds it
+        preserved: record<directories: list<record<path: string, mode: string>>, files: list<string>>
+    > # proesmans.deploy.manifest of the host, as modules/deploy.nix builds it
 ]: nothing -> record {
     # NOTE; nushell checks the shape at runtime, so a change on the Nix side fails here, before a target is touched.
     if $manifest.facts.deploy == "none" {
@@ -296,9 +299,9 @@ def git-guard [] {
 # REF; RFC 4254 section 6.5 (the "exec" request), sshd(8) LOGIN PROCESS
 #
 # WARN; So every word sent must survive that round trip unchanged: only words written in this file, secret names
-# (parse-secret-name), base64, and credential names the target listed itself. Anything else travels on stdin or as
-# base64. Options are written here and no operand starts with -, so the remote program never mistakes an operand for an
-# option.
+# (parse-secret-name), preserved paths and modes (link-preserved), base64, and credential names the target listed
+# itself. Anything else travels on stdin or as base64. Options are written here and no operand starts with -, so the
+# remote program never mistakes an operand for an option.
 #
 # A session describes how to reach the target:
 #   ssh      the `ssh … <login>` argv
@@ -451,6 +454,34 @@ def new-ssh-host-key [
     ^ssh-keygen -y -f $file | str trim | split row " " | first 2 | str join " " # -y: print the public key of the private key file
 }
 
+# Validate a path of the preserved state of a host, which link-preserved sends over ssh.
+def parse-state-path [
+    input: string # An absolute path from the deploy manifest
+]: nothing -> string {
+    parse-exactly $input $STATE_PATH $"a preserved path is absolute, of letters, digits and ._@+/-: got '($input)'"
+}
+
+# Recreate the preserved state of a host at its usual paths below /mnt.
+def link-preserved [h: record, session: record] {
+    # NOTE; The installed root has none before its first boot. Directories become bind mounts, files symlinks; the
+    # reboot drops them.
+    let state_root = parse-state-path $h.stateRoot
+    for directory in $h.preserved.directories {
+        let path = parse-state-path $directory.path
+        let mode = parse-exactly $directory.mode $FILE_MODE $"a preserved directory mode is octal, like 0755: got '($directory.mode)'"
+        let source = $"/mnt($state_root)($path)"
+        let target = $"/mnt($path)"
+        ssh-run $session sudo --non-interactive install --directory --mode $mode $source $target
+        ssh-run $session sudo --non-interactive mount --bind $source $target
+    }
+    for file in $h.preserved.files {
+        let path = parse-state-path $file
+        let target = $"/mnt($path)"
+        ssh-run $session sudo --non-interactive mkdir --parents ($target | path dirname)
+        ssh-run $session sudo --non-interactive ln --symbolic --force --no-dereference $"($state_root)($path)" $target
+    }
+}
+
 # Build an attribute of the entrypoint of a host and return its store path; the end of its output shows when it fails.
 def build-host-attr [
     h: record
@@ -524,7 +555,7 @@ def "main install" [
         # NOTE; The extra-files tree is copied into the installed root, modes kept, before nixos-install runs, so the
         # boot entries already carry this machine-id.
         let tree = $stage | path join "extra-files"
-        # Host state lives below the state root, which an ephemeral root restores at boot.
+        # NOTE; Host state lives below the state root; link-preserved shows it at the usual paths before nixos-install.
         let state_tree = $tree | path join ($h.stateRoot | str trim --left --char "/")
         let machine_id_file = $state_tree | path join "etc" "machine-id"
         mkdir ($machine_id_file | path dirname)
@@ -539,7 +570,9 @@ def "main install" [
         # WARN; Keep kexec in --phases: without it nixos-anywhere logs in as root right away, which has no key on the
         # ISO. On the installer the phase is a no-op.
         try {
-            run-nixos-anywhere $anywhere_log --phases kexec,disko,install -i $installer_session.identity ...$substitute --extra-files $tree --store-paths $disko $toplevel $installer
+            run-nixos-anywhere $anywhere_log --phases kexec,disko -i $installer_session.identity ...$substitute --store-paths $disko $toplevel $installer
+            link-preserved $h $installer_session
+            run-nixos-anywhere $anywhere_log --phases kexec,install -i $installer_session.identity ...$substitute --extra-files $tree --store-paths $disko $toplevel $installer
         } finally {
             rm --recursive --force $stage
         }

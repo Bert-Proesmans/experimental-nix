@@ -54,7 +54,6 @@ in
     options = [ "discard" ];
     noCheck = true;
   };
-  fileSystems."/persistent".neededForBoot = true;
 
   disko.devices.disk.main = {
     type = "disk";

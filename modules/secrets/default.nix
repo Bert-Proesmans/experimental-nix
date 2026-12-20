@@ -7,14 +7,12 @@
 let
   self = config.proesmans.facts.self;
   secrets = lib.attrValues config.proesmans.secrets;
+  stateRoot = config.proesmans.ephemeral.stateRoot;
 
   store = "/var/lib/credstore.encrypted";
   key = if self.tpm then "host+tpm2" else "host";
-  # The helpers also run in the installer chroot, before preservation brings the state of an ephemeral root back: they
-  # work below stateRoot. The units read the credentials at their own paths.
-  helperStore = config.proesmans.deploy.stateRoot + store;
   # The key of --with-key=host, which systemd-creds makes when it is missing.
-  hostSecret = config.proesmans.deploy.stateRoot + "/var/lib/systemd/credential.secret";
+  hostSecret = "/var/lib/systemd/credential.secret";
 
   credentialName = lib.types.strMatching "[A-Za-z0-9_][A-Za-z0-9_-]*";
   # The units that load credentials, through systemd.<type>.<name>.secrets. NixOS declares no swap units: swapDevices
@@ -88,7 +86,7 @@ let
       pkgs.coreutils # install wc chmod mv
     ];
     runtimeEnv = {
-      CREDENTIAL_STORE = helperStore;
+      CREDENTIAL_STORE = store;
       CREDENTIAL_KEY = key;
       CREDENTIAL_UNITS = builtins.toJSON restart;
       SYSTEMD_CREDENTIAL_SECRET = hostSecret;
@@ -102,13 +100,13 @@ let
       pkgs.coreutils # sort
       pkgs.findutils
     ];
-    runtimeEnv.CREDENTIAL_STORE = helperStore;
+    runtimeEnv.CREDENTIAL_STORE = store;
     text = builtins.readFile ./list-credentials.sh;
   };
 
   removeCredential = pkgs.writeNushellApplication {
     name = "deploy-remove-credential";
-    runtimeEnv.CREDENTIAL_STORE = helperStore;
+    runtimeEnv.CREDENTIAL_STORE = store;
     text = builtins.readFile ./remove-credential.nu;
   };
 in
@@ -162,36 +160,58 @@ in
     type = lib.types.listOf (lib.types.submodule (loadSecrets "mountConfig"));
   };
 
-  config = {
-    assertions = [
-      {
-        assertion = lib.allUnique (map (secret: secret.name) secrets);
-        message = "proesmans.secrets: two entries share a credential name: ${
-          toString (
-            lib.unique (
-              lib.filter (name: lib.count (secret: secret.name == name) secrets > 1) (map (secret: secret.name) secrets)
+  config = lib.mkMerge [
+    {
+      assertions = [
+        {
+          assertion = lib.allUnique (map (secret: secret.name) secrets);
+          message = "proesmans.secrets: two entries share a credential name: ${
+            toString (
+              lib.unique (
+                lib.filter (name: lib.count (secret: secret.name == name) secrets > 1) (
+                  map (secret: secret.name) secrets
+                )
+              )
             )
-          )
-        }";
-      }
-      {
-        assertion = lib.all (secret: secret.name != "host-key") secrets;
-        message = "proesmans.secrets: ${self.hostname} names a secret host-key, the name of its host key pair: they share modules/personality/${self.hostname}/secrets/<name>.age.";
-      }
-      {
-        assertion = unknownSecrets == [ ];
-        message = "systemd.<type>.<name>.secrets: every entry must be the credential name of a proesmans.secrets entry, these are not: ${toString unknownSecrets}";
-      }
-    ]
-    ++ map (unit: {
-      assertion = lib.all (name: lib.count (id: id == name) (credentialIds unit) == 1) unit.secrets;
-      message = "systemd.<type>.<name>.secrets: ${unit.name} also passes in one of ${toString unit.secrets} through another LoadCredential*/SetCredential* entry: give the secret another credential name (proesmans.secrets.<name>.name) or drop that entry.";
-    }) loaders;
+          }";
+        }
+        {
+          assertion = lib.all (secret: secret.name != "host-key") secrets;
+          message = "proesmans.secrets: ${self.hostname} names a secret host-key, the name of its host key pair: they share modules/personality/${self.hostname}/secrets/<name>.age.";
+        }
+        {
+          assertion =
+            secrets == [ ]
+            || stateRoot == null
+            || lib.any (entry: entry.directory == dirOf hostSecret) (
+              config.preservation.preserveAt.${stateRoot}.directories
+            );
+          message = "proesmans.secrets: the credentials need the host key ${hostSecret}, but ${self.hostname} does not preserve ${dirOf hostSecret}: enable proesmans.ephemeral.preserveCommon or add it to preservation.preserveAt.${stateRoot}.directories.";
+        }
+        {
+          assertion = unknownSecrets == [ ];
+          message = "systemd.<type>.<name>.secrets: every entry must be the credential name of a proesmans.secrets entry, these are not: ${toString unknownSecrets}";
+        }
+      ]
+      ++ map (unit: {
+        assertion = lib.all (name: lib.count (id: id == name) (credentialIds unit) == 1) unit.secrets;
+        message = "systemd.<type>.<name>.secrets: ${unit.name} also passes in one of ${toString unit.secrets} through another LoadCredential*/SetCredential* entry: give the secret another credential name (proesmans.secrets.<name>.name) or drop that entry.";
+      }) loaders;
 
-    proesmans.deploy.helpers = [
-      storeCredential
-      listCredentials
-      removeCredential
-    ];
-  };
+      proesmans.deploy.helpers = [
+        storeCredential
+        listCredentials
+        removeCredential
+      ];
+    }
+
+    (lib.mkIf (secrets != [ ] && stateRoot != null) {
+      preservation.preserveAt.${stateRoot}.directories = [
+        {
+          directory = store;
+          mode = "0700";
+        }
+      ];
+    })
+  ];
 }

@@ -1,8 +1,9 @@
 { ... }:
 {
   imports = [
-    ./deploy
+    ./deploy.nix
     ./disko
+    ./ephemeral.nix
     ./facts
     ./hyper-v.nix
     ./mdns

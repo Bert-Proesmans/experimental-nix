@@ -23,8 +23,6 @@ in
       # nix build -f nous.nix system.config.system.build.diskoScript
       (inputs.disko + "/module.nix")
 
-      (inputs.preservation + "/module.nix")
-
       ./modules
 
       {
