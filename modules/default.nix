@@ -2,9 +2,9 @@
 {
   imports = [
     ./deploy
-    ./dnssd.nix
     ./facts
     ./hyper-v.nix
+    ./mdns
     ./nss-resolve.nix
     ./oom.nix
     ./secrets

@@ -1,5 +1,3 @@
-# REF; https://www.freedesktop.org/software/systemd/man/latest/systemd.dnssd.html
-# REF; https://github.com/Bert-Proesmans/a-box/blob/master/archive/systemd-dnssd.nix
 { config, lib, ... }:
 let
   cfg = config.proesmans.dnssd;
@@ -7,6 +5,8 @@ let
   etcPath = name: "systemd/dnssd/${name}.dnssd";
 in
 {
+  # REF; https://www.freedesktop.org/software/systemd/man/latest/systemd.dnssd.html
+  # REF; https://github.com/Bert-Proesmans/a-box/blob/master/archive/systemd-dnssd.nix
   options.proesmans.dnssd.services = lib.mkOption {
     default = { };
     description = "Services announced by systemd-resolved, one dnssd file each.";
@@ -34,18 +34,6 @@ in
     );
   };
 
-  # NOTE; mDNS needs a yes from both resolved and networkd for a link, and networkd says no by default: say yes on every
-  # network unit.
-  #
-  # WARN; Plain value, because networkConfig rejects mkDefault. A unit opts out with `networkConfig = lib.mkForce { ... }`.
-  options.systemd.network.networks = lib.mkOption {
-    type = lib.types.attrsOf (
-      lib.types.submodule {
-        config.networkConfig = lib.mkIf announces { MulticastDNS = true; };
-      }
-    );
-  };
-
   config = lib.mkIf announces {
     environment.etc = lib.mapAttrs' (
       name: svc:
@@ -59,8 +47,7 @@ in
       }
     ) cfg.services;
 
-    services.resolved.enable = true;
-    networking.firewall.allowedUDPPorts = [ 5353 ]; # mDNS
+    proesmans.mdns.enable = true;
     systemd.services.systemd-resolved = lib.mkIf config.services.resolved.enable {
       reloadTriggers = lib.mapAttrsToList (
         name: _: config.environment.etc.${etcPath name}.source

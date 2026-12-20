@@ -8,6 +8,14 @@ let
         _: service: service.exposure == "lan" && service.protocol == protocol
       ) self.services
     );
+  # WARN; Assumes the hosts of the same domain share a link: mDNS is link-local.
+  peers = lib.filter (host: host.domain == self.domain && host.hostname != self.hostname) (
+    lib.attrValues config.proesmans.facts.hosts
+  );
+  mdnsServices =
+    host: lib.filter (service: lib.hasSuffix ".local" service.host) (lib.attrValues host.services);
+  answersMdns = mdnsServices self != [ ];
+  asksMdns = lib.any (host: mdnsServices host != [ ]) peers;
 in
 {
   imports = [ ./schema.nix ];
@@ -46,5 +54,12 @@ in
       type = service.mdns;
       inherit (service) port;
     }) (lib.filterAttrs (_: service: service.mdns != null) self.services);
+
+    proesmans.mdns.enable = lib.mkIf (answersMdns || asksMdns) true;
+    proesmans.mdns.initrd.enable = lib.mkIf (config.boot.initrd.network.enable && asksMdns) true;
+    assertions = map (service: {
+      assertion = service.host == "${self.hostname}.local";
+      message = "proesmans.facts: ${self.hostname} serves at the mDNS name ${service.host}, but resolved answers for its host name only: ${self.hostname}.local.";
+    }) (mdnsServices self);
   };
 }

@@ -58,15 +58,14 @@
   # NOTE; On by default with hardware.enableRedistributableFirmware = true.
   hardware.wirelessRegulatoryDatabase = false;
 
-  ## Resolved + mDNS
+  ## Resolved
   #
   services.resolved = {
     enable = true;
     settings.Resolve = {
       # Disabled in favour of mDNS
       LLMNR = false;
-      # mDNS responder and resolver
-      MulticastDNS = true;
+      # NOTE; MulticastDNS is up to modules/mdns, which turns it on where a host or a peer of its domain uses .local.
       Domains = [ "~." ];
     };
   };
