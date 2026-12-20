@@ -3,6 +3,7 @@
   imports = [
     ./deploy.nix
     ./disko
+    ./encrypt
     ./ephemeral.nix
     ./facts
     ./hyper-v.nix

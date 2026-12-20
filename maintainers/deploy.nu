@@ -46,7 +46,7 @@ const HOST_NAME = '^(?<name>[a-z][a-z0-9-]*)$'
 const SECRET_NAME = '^(?<name>[A-Za-z0-9_][A-Za-z0-9_-]*)$'
 const STATE_PATH = '^(?<path>/[A-Za-z0-9._@+/-]*)$'
 const FILE_MODE = '^(?<mode>[0-7]{3,4})$'
-# Reserved: the host key pair is stored under this name, so no secret may use it.
+# Reserved: the host key pair is stored under this name, so no secret or volume key may use it.
 const HOST_KEY_NAME = "host-key"
 
 ## Command wrapper
@@ -118,12 +118,12 @@ def parse-host-name [
     }
 }
 
-# Resolve a secret name of a host to its encrypted file.
+# Resolve a secret or volume key name of a host to its encrypted file.
 def parse-secret-name [
     h: record # From parse-host-name
-    input: string # Secret name; host-key is reserved
+    input: string # Secret or volume key name; host-key is reserved
 ]: nothing -> record<name: string, file: string> {
-    let rule = $"a secret name of ($h.name) is letters, digits, - and _, does not start with -, and is not ($HOST_KEY_NAME): got '($input)'"
+    let rule = $"a secret or volume key name of ($h.name) is letters, digits, - and _, does not start with -, and is not ($HOST_KEY_NAME): got '($input)'"
     let name = parse-exactly $input $SECRET_NAME $rule
     if $name == $HOST_KEY_NAME {
         error make { msg: $rule }
@@ -135,8 +135,9 @@ def parse-secret-name [
 def parse-host-manifest [
     h: record # From parse-host-name
     manifest: record<
-        facts: record<deploy: string, tpm: bool, sshHostPublicKeys: list<string>, services: record>
+        facts: record<deploy: string, encrypted: bool, tpm: bool, sshHostPublicKeys: list<string>, services: record>
         secrets: list<record<name: string, rotate: string>>
+        volumeKeys: list<record<name: string, role: string, generate: string, length: int, installerPath: path>>
         sshHostKeys: list<record<path: path, args: list<string>>>
         stateRoot: string
         preserved: record<directories: list<record<path: string, mode: string>>, files: list<string>>
@@ -148,7 +149,8 @@ def parse-host-manifest [
     }
     let with_file = {|entry| $entry | merge (parse-secret-name $h $entry.name) }
     let secrets = $manifest.secrets | each $with_file
-    $h | merge $manifest | merge { secrets: $secrets }
+    let volume_keys = $manifest.volumeKeys | each $with_file
+    $h | merge $manifest | merge { secrets: $secrets, volumeKeys: $volume_keys }
 }
 
 # Load a deployable host.
@@ -280,6 +282,15 @@ def encrypt-to [encrypted_file: path, public_keys_file: path] {
         ^mv --force $partial_file $encrypted_file
     } finally {
         rm --force $partial_file
+    }
+}
+
+# Generate a random value for a volume key, in the chosen format.
+def new-volume-key [volume_key: record]: nothing -> string {
+    if $volume_key.generate == "passphrase" {
+        random chars --length $volume_key.length
+    } else {
+        random binary $volume_key.length | encode hex --lower
     }
 }
 
@@ -533,8 +544,20 @@ def "main install" [
         let h = load-host $host
         print $"[1/5] Preparing ($h.name) locally: the missing keys, the disko script and the system"
         let secrets = deliverable-secrets $h
-        # NOTE; Without secrets there is nothing to decrypt: no host key pair, no master private key.
-        let host_private_key = if ($secrets | is-empty) { null } else { host-private-key $h }
+        # NOTE; Without volume keys or secrets there is nothing to decrypt: no host key pair, no master private key.
+        # Otherwise the host key pair is made when missing: new volume keys are encrypted to it.
+        let host_private_key = if ($h.volumeKeys | is-empty) and ($secrets | is-empty) {
+            null
+        } else {
+            let host_private_key = host-private-key $h
+            for volume_key in $h.volumeKeys {
+                if not ($volume_key.file | path exists) {
+                    new-volume-key $volume_key | encrypt-to $volume_key.file $h.host_public_key_file
+                    print $"Generated ($volume_key.name) of ($h.name): commit ($volume_key.file)"
+                }
+            }
+            $host_private_key
+        }
         print $"Building ($h.name)"
         let disko = build-host-attr $h system.config.system.build.diskoScript
         let toplevel = build-host-attr $h system.config.system.build.toplevel
@@ -564,13 +587,20 @@ def "main install" [
         let sshd_public_keys = $h.sshHostKeys | each {|ssh_host_key| new-ssh-host-key $state_tree $ssh_host_key }
         ^find $tree -type d -exec chmod 0755 "{}" +
         ^chmod 0444 $machine_id_file
+        let disk_keys_dir = $stage | path join "disk-keys"
+        mkdir $disk_keys_dir
+        let disk_key_args = $h.volumeKeys | each {|volume_key|
+            let plaintext_file = $disk_keys_dir | path join $volume_key.name
+            decrypt-as $volume_key.file $host_private_key | save --raw $plaintext_file
+            ["--disk-encryption-keys" $volume_key.installerPath $plaintext_file]
+        } | flatten
         let substitute = if $h.facts.deploy == "push" { ["--no-substitute-on-destination"] } else { [] }
         let anywhere_log = $tmpdir | path join "nixos-anywhere.log"
         print $"Installing ($h.name) with machine-id ($machine_id)"
         # WARN; Keep kexec in --phases: without it nixos-anywhere logs in as root right away, which has no key on the
         # ISO. On the installer the phase is a no-op.
         try {
-            run-nixos-anywhere $anywhere_log --phases kexec,disko -i $installer_session.identity ...$substitute --store-paths $disko $toplevel $installer
+            run-nixos-anywhere $anywhere_log --phases kexec,disko -i $installer_session.identity ...$substitute ...$disk_key_args --store-paths $disko $toplevel $installer
             link-preserved $h $installer_session
             run-nixos-anywhere $anywhere_log --phases kexec,install -i $installer_session.identity ...$substitute --extra-files $tree --store-paths $disko $toplevel $installer
         } finally {
@@ -738,7 +768,7 @@ def "main rotate-master-key-pair" [
 def "main reset-all-secrets" [] {
     in-repo {|tmpdir|
         git-guard
-        print "Starting all secrets over: the master key pair, and the host key pair and secrets of every deployable host. Nothing is replaced before every answer is in; then the files no deployable host names are deleted"
+        print "Starting all secrets over: the master key pair, and the host key pair, secrets and volume keys of every deployable host. Nothing is replaced before every answer is in; then the files no deployable host names are deleted"
         let old_master = if ($MASTER_PUBLIC_KEYS_FILE | path exists) { unlock-master --optional } else { null }
         let new_master = age-key-pair (input --suppress-output "new master private key: ") "the new master private key"
         if $old_master != null and $old_master.public == $new_master.public {
@@ -773,6 +803,10 @@ def "main reset-all-secrets" [] {
                     $unset_secrets = $unset_secrets | append $"($h.name) ($declared_secret.name)"
                 }
             }
+            for volume_key in $h.volumeKeys {
+                let staged_encrypted_volume_key_file = $staged_secrets_dir | path join $"($volume_key.name).age"
+                new-volume-key $volume_key | encrypt-to $staged_encrypted_volume_key_file $new_host_public_key_file
+            }
         }
 
         # Everything is answered: replace.
@@ -798,7 +832,7 @@ def "main reset-all-secrets" [] {
         # WARN; Assumes a host with a discovered.json was deployed.
         let deployed = $hosts | where {|h| $h.discovered_file | path exists } | get name
         if ($deployed | is-not-empty) {
-            print $"Installed with the old secrets, push-secrets to them: ($deployed | str join ', ')"
+            print $"Installed with the old secrets and volume keys, reinstall them: ($deployed | str join ', ')"
         }
     }
 }

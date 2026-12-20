@@ -65,6 +65,11 @@ let
     );
 in
 {
+  imports = [
+    ./fs-encrypt.nix
+    ./fs-keyvault.nix
+  ];
+
   options.proesmans.disko = {
     extensions = lib.mkOption {
       type = lib.types.attrsOf lib.types.deferredModule;

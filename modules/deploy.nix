@@ -69,6 +69,7 @@ in
       # Where the host keeps its state: the state root of an ephemeral root, else the root itself.
       stateRoot = lib.defaultTo "/" stateRoot;
       inherit preserved;
+      inherit (config.proesmans.encrypt) volumeKeys;
       sshHostKeys = map (hostKey config.proesmans.facts.hostName) config.services.openssh.hostKeys;
     };
   };

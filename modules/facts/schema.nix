@@ -93,6 +93,11 @@ let
             "none": never deployed, like the live image itself.
           '';
         };
+        encrypted = mkOption {
+          type = types.bool;
+          default = false;
+          description = "Whether the host encrypts its disks (proesmans.encrypt).";
+        };
         nics = mkOption {
           default = { };
           description = ''
