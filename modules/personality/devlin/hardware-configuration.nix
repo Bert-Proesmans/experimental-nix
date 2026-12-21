@@ -1,8 +1,10 @@
+# Hyper-V generation 2 VM, Secure Boot off.
+# - CPU: 8 vCPU, nested virtualization on
+# - RAM: 8 GiB, Dynamic Memory off
+# - Disk: 80 GB
 { config, lib, ... }:
 {
   nixpkgs.hostPlatform = "x86_64-linux";
-  # Generation 2 Hyper-V virtual machine (UEFI, SCSI disks, synthetic NIC).
-  # Hyper-V VM settings: Secure Boot off, Dynamic Memory off for predictable build performance, Nested virtualization (ExposeVirtualizationExtensions) on.
   virtualisation.hypervGuest.enable = true;
 
   # Paravirtual storage (hv_storvsc) and network (hv_netvsc) come from the hypervGuest module.
@@ -34,7 +36,7 @@
     # HELP; zswap hits are cheaper still; raise towards 133 only if they dominate.
     "vm.swappiness" = 100;
     # No swap readahead: zswap decompresses per page, and the disk has no seek penalty to amortise.
-    "vm.page-cluster" = 0;
+    "vm.page-cluster" = 0; # 2^0 = 1 page per swap fault
     # Absolute caps instead of 10%/20% of available memory, so a store write-out cannot queue ahead of swap IO.
     "vm.dirty_background_bytes" = 256 * 1024 * 1024; # 256 MiB
     "vm.dirty_bytes" = 1024 * 1024 * 1024; # 1 GiB

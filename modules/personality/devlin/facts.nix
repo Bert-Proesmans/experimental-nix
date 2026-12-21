@@ -4,6 +4,7 @@ in
 {
   domain = "alpha.proesmans.eu";
   deploy = "push";
+  tpm = true;
   encrypted = false;
 
   services.ssh = {

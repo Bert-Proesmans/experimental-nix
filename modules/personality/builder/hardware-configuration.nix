@@ -1,20 +1,23 @@
+# Hyper-V generation 2 VM, Secure Boot off.
+# - CPU: 8 vCPU, nested virtualization on
+# - RAM: 16 GiB, Dynamic Memory off
+# - Disk: 40 GB
 { ... }:
 {
   nixpkgs.hostPlatform = "x86_64-linux";
-  # Generation 2 Hyper-V virtual machine (UEFI, SCSI disks, synthetic NIC).
-  # Hyper-V VM settings: Secure Boot off, Dynamic Memory off for predictable build performance, Nested virtualization (ExposeVirtualizationExtensions) on.
   virtualisation.hypervGuest.enable = true;
 
   # Paravirtual storage (hv_storvsc) and network (hv_netvsc) come from the hypervGuest module.
   boot.initrd.availableKernelModules = [ "sd_mod" ];
 
   # Software watchdog; Hyper-V has no emulated hardware watchdog for systemd to arm.
+  #
   # NOTE; kvm-intel or kvm-amd loads by itself: udev matches the vmx or svm flag of the CPU. Listing both here made the
   # one that does not match fail with a warning on every boot.
   boot.kernelModules = [ "softdog" ];
 
   boot.loader.systemd-boot.enable = true;
-  boot.loader.systemd-boot.configurationLimit = 20;
+  boot.loader.systemd-boot.configurationLimit = 20; # Boot entries
   boot.loader.efi.canTouchEfiVariables = false;
   boot.loader.efi.efiSysMountPoint = "/boot";
 
