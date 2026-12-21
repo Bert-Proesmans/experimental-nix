@@ -23,8 +23,11 @@ let
   # WARN; Add the new public key and update every host before the signer signs with the new key pair: a host refuses
   # what it cannot verify. Nix signs a path only when it builds it, so sign the store of the signer with the new key
   # pair too (nix store sign --all) before removing the old public key.
-  publicKeys = [
-    # TODO; The keys of builder and GitHub Actions, once their key pairs are made.
+  publicKeys = lib.filter (key: key != null) [
+    # NOTE; The fact behind proesmans.secrets.nix-signing-key.publicKey of builder: its config is another evaluation.
+    # Null until deploy.nu generates the key pair.
+    (config.proesmans.facts.hosts.builder.secretPublicKeys.nix-signing-key or null)
+    # TODO; The key of GitHub Actions, once its key pair is made.
   ];
 
   # The signers whose systems boot-system boots: all but this host itself.

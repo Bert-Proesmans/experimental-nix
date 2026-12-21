@@ -9,8 +9,8 @@
   ## Signing
   #
   # NOTE; The nix daemon signs every path it builds, so the other hosts accept those paths from the binary cache and
-  # from maintainers/update.nu push (modules/binary-cache). deploy.nu generates the key pair; its public key
-  # (proesmans.secrets.nix-signing-key.publicKey) is listed in modules/binary-cache.
+  # from maintainers/update.nu push (modules/binary-cache). deploy.nu generates the key pair and records its public key
+  # in discovered.json (proesmans.secrets.nix-signing-key.publicKey), which modules/binary-cache trusts.
   #
   # Make the key pair using;
   # maintainers/deploy.nu generate-secrets builder
@@ -23,12 +23,12 @@
   # NOTE; The first command starts nix-daemon, because its credential exists only while it runs and a boot leaves it off
   # until something connects.
   #
-  # Rotate it: delete secrets/nix-signing-key.age, then make a new key pair using;
+  # Rotate it: copy the current public key into publicKeys of modules/binary-cache, delete secrets/nix-signing-key.age,
+  # then make a new key pair using;
   # maintainers/deploy.nu generate-secrets builder
   #
-  # Add the new public key to modules/binary-cache. Update every other host first and builder last, because builder
-  # signs with the new key as soon as it runs a system that carries it. Sign the store with it, see above, and only then
-  # remove the old public key.
+  # Update every other host first and builder last, because builder signs with the new key as soon as it runs a system
+  # that carries it. Sign the store with it, see above, and only then remove the copied public key.
   proesmans.secrets.nix-signing-key = {
     generate = "nix-signing-key";
   };
