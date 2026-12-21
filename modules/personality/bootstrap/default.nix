@@ -36,6 +36,7 @@
   users.users.nixos.openssh.authorizedKeys.keys = [
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOs8kDMMm/QFeELt79EG9akdfX7dlfRuTezwVEqbPsM bert@B-PC"
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILEeQ/KEIWbUKBc4bhZBUHsBB0yJVZmBuln8oSVrtcA5 bert@B-PC"
+    "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBH5WVNyRTAFtADaEkqN1rJQfgzJ2uDBfRFFeE1Y8FojCmnBZp2cNyycU45P7kApraFXJmUUDHfxDPlwd5b1eNwMXD2Ua1C089zaUR6K8YxUvYlSs8JzYubhRp8XfcPmuhQ== bert+admin@DESKTOP-A2BI391"
   ];
   # deploy.nu and nixos-anywhere run sudo non-interactively as nixos.
   security.sudo-rs.extraRules = [
