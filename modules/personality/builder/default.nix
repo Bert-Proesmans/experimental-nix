@@ -9,7 +9,7 @@
   ## Signing
   #
   # NOTE; The nix daemon signs every path it builds, so the other hosts accept those paths from the binary cache and
-  # from an account they do not trust (modules/binary-cache). deploy.nu generates the key pair; its public key
+  # from maintainers/update.nu push (modules/binary-cache). deploy.nu generates the key pair; its public key
   # (proesmans.secrets.nix-signing-key.publicKey) is listed in modules/binary-cache.
   #
   # Make the key pair using;

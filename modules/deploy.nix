@@ -101,9 +101,18 @@ in
   config = {
     environment.systemPackages = cfg.helpers;
 
+    # The pre-switch checks of the system, for update.nu and boot-system to run with the action that follows.
+    #
+    # NOTE; `switch-to-configuration check` runs them with the action check, which nixpkgs treats like switch: it refuses
+    # a changed switch inhibitor (eg; another dbus implementation) that boot accepts.
+    system.systemBuilderCommands = ''
+      ln --symbolic ${config.system.preSwitchChecksScript} $out/pre-switch-checks
+    '';
+
     ## Builder account
     #
-    # The account for deploy.nu to log in with on a running host. As root it runs the helpers, and nothing else.
+    # The account for deploy.nu and update.nu to log in with on a running host. As root it runs the helpers, and nothing
+    # else.
     users.users.builder = {
       isSystemUser = true;
       group = config.users.groups.builder.name;
