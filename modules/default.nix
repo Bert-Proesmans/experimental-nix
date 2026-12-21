@@ -1,6 +1,7 @@
 { ... }:
 {
   imports = [
+    ./binary-cache
     ./deploy.nix
     ./disko
     ./encrypt

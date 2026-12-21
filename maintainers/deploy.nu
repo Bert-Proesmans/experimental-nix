@@ -307,7 +307,9 @@ def new-key-pair [
 ]: nothing -> record<private: string, public: string> {
     match $secret.generate {
         "nix-signing-key" => {
-            # NOTE; Every key pair needs a name of its own, because Nix finds the key of a signature by its name.
+            # NOTE; Every key pair needs a name of its own, because Nix finds the key of a signature by its name and
+            # trusts only one key per name. A replacement needs the old and the new key trusted at the same time.
+            # SEEALSO; modules/personality/builder, how to replace a key pair
             let key_name = $"($h.name)-(date now | format date '%Y%m%d%H%M%S')"
             let private_key = ^nix --extra-experimental-features nix-command key generate-secret --key-name $key_name | str trim
             { private: $private_key, public: ($private_key | ^nix --extra-experimental-features nix-command key convert-secret-to-public | str trim) }
