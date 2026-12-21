@@ -3,7 +3,7 @@
 # SEEALSO; nixpkgs-upstream lib/default.nix
 let
   packagesOverlay = pkgs: _: {
-    writeNushellApplication = pkgs.callPackage ./write-nushell-application.nix { };
+    writeNushellApplication = pkgs.callPackage ./write-nushell-application { };
   };
 
   # NOTE; Overlays at initial construction time of 'pkgs' (aka nixpkgs evaluation) do not impact evaluation time, but
