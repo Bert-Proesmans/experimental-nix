@@ -18,15 +18,12 @@
 #   - as a file only when a program insists on a path (the nixos-anywhere inputs, the editor buffer): inside the private
 #     run directory on the tmpfs, deleted as soon as that program is done.
 
-# Provision hosts and manage the secrets of this repository.
+# Provision hosts and manage the secrets of this repository. Run it inside a checkout of the repository.
 #
 # Environment:
-#   DEPLOY_MASTER_PRIVATE_KEY_FILE  the master private key, passphrase-encrypted; when unset, the key is prompted for
+#   DEPLOY_MASTER_PRIVATE_KEY_FILE  the master private key, passphrase-encrypted; required to open host private keys
 #   XDG_RUNTIME_DIR                 required; a tmpfs, so plaintext never reaches a disk
 #   EDITOR                          the editor of edit-secret, default vi
-#
-# Make the master private key file with;
-# rage-keygen | rage --passphrase --output <file>
 def main [] {
     help main
 }
@@ -48,6 +45,16 @@ const STATE_PATH = '^(?<path>/[A-Za-z0-9._@+/-]*)$'
 const FILE_MODE = '^(?<mode>[0-7]{3,4})$'
 # Reserved: the host key pair is stored under this name, so no secret or volume key may use it.
 const HOST_KEY_NAME = "host-key"
+
+# Quote text for the shell of the user, so a printed command with a path of spaces or quotes can be pasted as is.
+def shell-quote []: string -> string {
+    $"'($in | str replace --all "'" "'\\''")'"
+}
+
+# The commands that make a passphrase-encrypted master private key file.
+def make-master-key-help [file: string]: nothing -> string {
+    $"make a master private key file with: rage-keygen | rage --passphrase --output ($file | shell-quote)"
+}
 
 ## Command wrapper
 #
@@ -73,7 +80,13 @@ def in-repo [
     if ($env.DEPLOY_MASTER_PRIVATE_KEY_FILE? | is-not-empty) {
         $env.DEPLOY_MASTER_PRIVATE_KEY_FILE = $env.DEPLOY_MASTER_PRIVATE_KEY_FILE | path expand
     }
-    cd ($env.FILE_PWD | path dirname)
+    # NOTE; The repository of the working directory, not of this file: a packaged deploy.nu lives in the nix store.
+    let toplevel = do { ^git rev-parse --show-toplevel } | complete
+    let repo = $toplevel.stdout | str trim
+    if $toplevel.exit_code != 0 or not ($repo | path join maintainers deploy.nu | path exists) {
+        error make { msg: "deploy.nu runs inside a checkout of its repository: cd into it first" }
+    }
+    cd $repo
     let dir = ^mktemp --directory $"--tmpdir=($runtime)" deploy-XXXXXX | str trim
     try { do $body $dir } finally { rm --recursive --force $dir }
 }
@@ -205,25 +218,35 @@ def age-key-pair [
     { private: $private_key, public: $public_key }
 }
 
-# Unlock the master key pair.
+# Unlock a master key pair from its passphrase-encrypted file.
 def unlock-master [
-    --optional # Enter at the prompt returns null, for a master private key that is lost
-]: nothing -> any {
-    let master_private_key = if ($env.DEPLOY_MASTER_PRIVATE_KEY_FILE? | is-not-empty) {
-        ^rage --decrypt $env.DEPLOY_MASTER_PRIVATE_KEY_FILE
-    } else {
-        let typed = input --suppress-output (if $optional { "current master private key (Enter when it is lost): " } else { "master private key: " })
-        if $optional and $typed == "" {
-            return null
-        }
-        $typed
+    file: path
+    --new # A new master private key, not yet one of the master public keys
+]: nothing -> record<private: string, public: string> {
+    let what = if $new { "new master private key" } else { "master private key" }
+    if not ($file | path exists) {
+        error make { msg: $"the ($what) file ($file) does not exist", help: (make-master-key-help $file) }
     }
-    let master = age-key-pair $master_private_key "the master private key"
+    print $"($what): decrypting ($file)"
+    let master_private_key = ^rage --decrypt $file
+    let master = age-key-pair $master_private_key $"the ($what)"
+    if $new {
+        return $master
+    }
     let allowed_master_public_keys = read-age-recipients-file $MASTER_PUBLIC_KEYS_FILE
     if $master.public not-in $allowed_master_public_keys {
         error make { msg: $"the public key of this master private key, ($master.public), is not one of the master public keys in ($MASTER_PUBLIC_KEYS_FILE): ($allowed_master_public_keys | str join ', ')" }
     }
     $master
+}
+
+# The master private key file, from DEPLOY_MASTER_PRIVATE_KEY_FILE.
+def master-private-key-file []: nothing -> path {
+    let file = $env.DEPLOY_MASTER_PRIVATE_KEY_FILE?
+    if ($file | is-empty) {
+        error make { msg: "DEPLOY_MASTER_PRIVATE_KEY_FILE is not set", help: $"export DEPLOY_MASTER_PRIVATE_KEY_FILE=<file>, the passphrase-encrypted master private key file; (make-master-key-help '<file>')" }
+    }
+    $file
 }
 
 # Save a host key pair into dir.
@@ -254,7 +277,7 @@ def open-host-private-key [h: record, master: record<private: string, public: st
 def host-private-key [h: record]: nothing -> string {
     # NOTE; Making a key pair needs only the master public keys: the master private key only decrypts an existing one.
     if ($h.host_private_key_file | path exists) {
-        return (open-host-private-key $h (unlock-master))
+        return (open-host-private-key $h (unlock-master (master-private-key-file)))
     }
     if (glob $"($h.secrets_dir)/*.age" | is-not-empty) {
         error make { msg: $"($h.secrets_dir) has secrets but no host private key ($h.host_private_key_file): restore it with git" }
@@ -755,7 +778,7 @@ def "main rotate-host-key-pair" [
         if not ($h.host_private_key_file | path exists) {
             error make { msg: $"($h.name) has no host key pair yet: edit-secret or install makes it" }
         }
-        let old_host_private_key = open-host-private-key $h (unlock-master)
+        let old_host_private_key = open-host-private-key $h (unlock-master (master-private-key-file))
         let new_host_private_key = ^rage-keygen e> /dev/null
         let staged_secrets_dir = $tmpdir | path join "rotate"
         mkdir $staged_secrets_dir
@@ -776,18 +799,29 @@ def "main rotate-host-key-pair" [
 }
 
 # Rotate the master key pair.
-@example "Swap the master key pair" "deploy.nu rotate-master-key-pair"
+#
+# Give the new master key pair as either a passphrase-encrypted private key file,
+# or as a recipients file of new master public keys, so the new private keys never reach this machine.
+@example "Swap the master key pair" "deploy.nu rotate-master-key-pair --new-master-private-key-file ~/master-key.age"
+@example "Swap to master public keys held elsewhere" "deploy.nu rotate-master-key-pair --new-master-public-keys ~/master.recipients"
 def "main rotate-master-key-pair" [
-    --new-master-public-keys: path # Recipients file of the new master public keys, instead of a typed new master private key
-] {
+    --new-master-private-key-file: path # The new master private key, passphrase-encrypted
+    --new-master-public-keys: path # Recipients file of the new master public keys
+]: nothing -> nothing {
+    if ($new_master_private_key_file == null) == ($new_master_public_keys == null) {
+        error make {
+            msg: "give exactly one of --new-master-private-key-file and --new-master-public-keys"
+            help: (make-master-key-help "<file>")
+        }
+    }
     # Expand before the run changes to the repository root.
+    let new_master_private_key_file = if $new_master_private_key_file == null { null } else { $new_master_private_key_file | path expand }
     let new_master_public_keys_file = if $new_master_public_keys == null { null } else { $new_master_public_keys | path expand }
     in-repo {|tmpdir|
         git-guard
-        let old_master = unlock-master
-        let old_master_public_keys = read-age-recipients-file $MASTER_PUBLIC_KEYS_FILE
-        let new_master_public_keys = if $new_master_public_keys_file == null {
-            [(age-key-pair (input --suppress-output "new master private key: ") "the new master private key").public]
+        # NOTE; The new key is checked before the old one is unlocked, so a wrong new passphrase costs one prompt.
+        let new_master_public_keys = if $new_master_private_key_file != null {
+            [(unlock-master --new $new_master_private_key_file).public]
         } else {
             let listed_public_keys = read-age-recipients-file $new_master_public_keys_file
             if ($listed_public_keys | is-empty) or (("" | ^rage --encrypt --recipients-file $new_master_public_keys_file --output /dev/null | complete).exit_code != 0) {
@@ -795,6 +829,8 @@ def "main rotate-master-key-pair" [
             }
             $listed_public_keys
         }
+        let old_master = unlock-master (master-private-key-file)
+        let old_master_public_keys = read-age-recipients-file $MASTER_PUBLIC_KEYS_FILE
         if ($new_master_public_keys | sort) == ($old_master_public_keys | sort) {
             error make { msg: "the new master public keys are the current ones" }
         }
@@ -813,17 +849,37 @@ def "main rotate-master-key-pair" [
             }
         }
         print $"Master public keys are now ($new_master_public_keys | str join ', '): commit ($MASTER_PUBLIC_KEYS_FILE) and modules/personality/*/secrets. The old master private key and the git history still open the old host private keys: use reset-all-secrets when it leaked."
+        if $new_master_private_key_file != null {
+            print $"Unlock with the new master private key from now on: export DEPLOY_MASTER_PRIVATE_KEY_FILE=($new_master_private_key_file | shell-quote)"
+        }
     }
 }
 
 # Start all secrets over, for the first setup or when the master private key leaked or is lost.
-@example "Create the secrets, or start them over" "deploy.nu reset-all-secrets"
-def "main reset-all-secrets" [] {
+#
+# The new master private key is read from a passphrase-encrypted file.
+@example "Create the secrets, or start them over" "deploy.nu reset-all-secrets ~/master-key.age"
+def "main reset-all-secrets" [
+    new_master_private_key_file: path # The new master private key, passphrase-encrypted
+]: nothing -> nothing {
+    # Expand before the run changes to the repository root.
+    let new_master_private_key_file = $new_master_private_key_file | path expand
     in-repo {|tmpdir|
         git-guard
         print "Starting all secrets over: the master key pair, and the host key pair, secrets and volume keys of every deployable host. Nothing is replaced before every answer is in; then the files no deployable host names are deleted"
-        let old_master = if ($MASTER_PUBLIC_KEYS_FILE | path exists) { unlock-master --optional } else { null }
-        let new_master = age-key-pair (input --suppress-output "new master private key: ") "the new master private key"
+        let new_master = unlock-master --new $new_master_private_key_file
+        let old_master = if not ($MASTER_PUBLIC_KEYS_FILE | path exists) {
+            null
+        } else {
+            # NOTE; The key file can be unset, lost, or already the new one: offer to go on without it.
+            try { unlock-master (master-private-key-file) } catch {|err|
+                print --stderr $"the current master private key does not open: ($err.msg)"
+                if (input "continue as if it is lost? [y/N] " | str trim | str lowercase) not-in ["y" "yes"] {
+                    error make { msg: "aborted: the current master private key does not open" }
+                }
+                null
+            }
+        }
         if $old_master != null and $old_master.public == $new_master.public {
             error make { msg: "the new master private key is the current one" }
         }
@@ -879,6 +935,7 @@ def "main reset-all-secrets" [] {
         }
 
         print $"Master public key is now ($new_master.public): commit ($MASTER_PUBLIC_KEYS_FILE) and modules/personality/*/secrets"
+        print $"Unlock with the new master private key from now on: export DEPLOY_MASTER_PRIVATE_KEY_FILE=($new_master_private_key_file | shell-quote)"
         if ($unset_secrets | is-not-empty) {
             print $"Not set, add them with deploy.nu edit-secret <host> <name>: ($unset_secrets | str join ', ')"
         }
