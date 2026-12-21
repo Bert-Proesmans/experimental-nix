@@ -1,9 +1,44 @@
+{ config, ... }:
 {
   imports = [
     ./filesystems.nix
     ./hardware-configuration.nix
     ./build-next.nix
   ];
+
+  ## Signing
+  #
+  # NOTE; The nix daemon signs every path it builds, so the other hosts accept those paths from the binary cache and
+  # from an account they do not trust (modules/binary-cache). deploy.nu generates the key pair; its public key
+  # (proesmans.secrets.nix-signing-key.publicKey) is listed in modules/binary-cache.
+  #
+  # Make the key pair using;
+  # maintainers/deploy.nu generate-secrets builder
+  #
+  # WARN; A path that was in the store before the key, or that root built, has no signature by it, and another host
+  # refuses a system that needs one. Sign them after an install, after replacing the key, and after a build by root,
+  # using;
+  # nix store info --store daemon && sudo nix store sign --all --key-file /run/credentials/nix-daemon.service/nix-signing-key
+  #
+  # NOTE; The first command starts nix-daemon, because its credential exists only while it runs and a boot leaves it off
+  # until something connects.
+  #
+  # Rotate it: delete secrets/nix-signing-key.age, then make a new key pair using;
+  # maintainers/deploy.nu generate-secrets builder
+  #
+  # Add the new public key to modules/binary-cache. Update every other host first and builder last, because builder
+  # signs with the new key as soon as it runs a system that carries it. Sign the store with it, see above, and only then
+  # remove the old public key.
+  proesmans.secrets.nix-signing-key = {
+    generate = "nix-signing-key";
+  };
+  systemd.services.nix-daemon.secrets = [ config.proesmans.secrets.nix-signing-key.name ];
+  # NOTE; Only the daemon gets the key, through its environment. The credential exists only while nix-daemon runs: with
+  # the path in nix.conf, a build by root (which skips the daemon) would be signed or fail depending on that. Now it is
+  # never signed.
+  # NOTE; %d is the credential directory of the unit, systemd expands it in Environment=.
+  systemd.services.nix-daemon.environment.NIX_CONFIG =
+    "secret-key-files = %d/${config.proesmans.secrets.nix-signing-key.name}";
 
   services.openssh = {
     enable = true;

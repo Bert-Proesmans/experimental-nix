@@ -358,6 +358,7 @@ def new-secret-material [
         "hex" => { private: (random binary $entry.length | encode hex --lower), public: null }
         "nix-signing-key" => {
             # NOTE; Nix finds the key of a signature by its name, so a new key pair gets a new name: the day it was made.
+            # SEEALSO; modules/binary-cache
             let key_name = $"($h.name)-(date now | format date '%Y%m%d')"
             let private_key = ^nix --extra-experimental-features nix-command key generate-secret --key-name $key_name | str trim
             { private: $private_key, public: ($private_key | ^nix --extra-experimental-features nix-command key convert-secret-to-public | str trim) }

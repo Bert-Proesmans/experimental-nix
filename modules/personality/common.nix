@@ -97,6 +97,9 @@
     ];
   };
 
+  # The binary cache of this fleet, and the public keys of the signers whose paths every host accepts.
+  proesmans.binary-cache.enable = true;
+
   # Pin `nixpkgs` in the registry to the exact source this system was built from.
   nix.registry.nixpkgs.to = {
     type = "path";
