@@ -52,8 +52,7 @@ in
     type = lib.types.listOf lib.types.package;
     default = [ ];
     description = ''
-      Programs deploy.nu runs as root on the target, as <system profile>/bin/<meta.mainProgram>: with sudo on a running
-      host, through nixos-enter in the installer.
+      Programs that help install and update the host. The builder account may run each with sudo, without a password.
     '';
   };
 
@@ -76,6 +75,39 @@ in
     };
   };
 
-  # The installer chroot runs the helpers from the installed profile.
-  config.environment.systemPackages = cfg.helpers;
+  config = {
+    environment.systemPackages = cfg.helpers;
+
+    ## Builder account
+    #
+    # The account for deploy.nu to log in with on a running host. As root it runs the helpers, and nothing else.
+    users.users.builder = {
+      isSystemUser = true;
+      group = config.users.groups.builder.name;
+      # NOTE; security.sudo-rs.execWheelOnly lets only members of wheel execute sudo.
+      extraGroups = [ config.users.groups.wheel.name ];
+      # Without this, a system user gets nologin as its shell and every command sent over ssh fails.
+      useDefaultShell = true;
+      # TODO; Authorize the login key of the deployer.
+      openssh.authorizedKeys.keys = [ ];
+    };
+    users.groups.builder = { };
+
+    # Lets builder run each helper as root without a password.
+    #
+    # WARN; Keep this the path that the deploy scripts call. sudo compares paths, and does not notice that this one is a
+    # link to the program in the package of the helper: with lib.getExe here, it refuses the call.
+    #
+    # REF; https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.16/src/common/resolve.rs#L305-L317
+    security.sudo-rs.extraRules = [
+      {
+        users = [ config.users.users.builder.name ];
+        runAs = "root";
+        commands = map (helper: {
+          command = "/run/current-system/sw/bin/${helper.meta.mainProgram}";
+          options = [ "NOPASSWD" ];
+        }) cfg.helpers;
+      }
+    ];
+  };
 }

@@ -10,7 +10,7 @@
   #
   security.sudo-rs = {
     enable = true;
-    # Only wheel executes sudo, and a member of wheel types its password unless a rule of its own says otherwise.
+    # Only members of wheel may execute sudo. What each of them may run takes a rule of its own.
     execWheelOnly = true;
   };
   # NOTE; Only sudo-rs; the installer profile (bootstrap) enables classic sudo next to it.
@@ -32,19 +32,29 @@
     ];
   };
 
-  security.sudo-rs.extraRules = lib.mkIf config.users.users.bert-proesmans.enable [
-    {
-      users = [ config.users.users.bert-proesmans.name ];
-      commands = [
-        {
-          command = "ALL";
-          options = [
-            "NOPASSWD"
-            "SETENV"
-          ];
-        }
-      ];
-    }
+  security.sudo-rs.extraRules = lib.mkMerge [
+    # NOTE; The sudo-rs module lets every member of wheel run every command, and has no option to leave that rule out.
+    # The last rule that matches wins: this one follows it (mkOrder 600) and cancels it. Rules of accounts come later.
+    (lib.mkOrder 601 [
+      {
+        groups = [ config.users.groups.wheel.name ];
+        commands = [ "!ALL" ];
+      }
+    ])
+    (lib.mkIf config.users.users.bert-proesmans.enable [
+      {
+        users = [ config.users.users.bert-proesmans.name ];
+        commands = [
+          {
+            command = "ALL";
+            options = [
+              "NOPASSWD"
+              "SETENV"
+            ];
+          }
+        ];
+      }
+    ])
   ];
 
   ## No wifi
