@@ -85,6 +85,10 @@ in
       "d ${projectsDirectory} 2770 root ${group} - -"
       "A+ ${projectsDirectory} - - - - group:${group}:rwx"
       "A+ ${projectsDirectory} - - - - default:group:${group}:rwx"
+      # Rules for omp sessions that start in the projects directory.
+      "d ${projectsDirectory}/.omp 2770 root ${group} - -"
+      "d ${projectsDirectory}/.omp/rules 2770 root ${group} - -"
+      "L+ ${projectsDirectory}/.omp/rules/comment-positive-active-voice.md - - - - ${./omp-rules/comment-positive-active-voice.md}"
     ];
 
   environment.sessionVariables = {
