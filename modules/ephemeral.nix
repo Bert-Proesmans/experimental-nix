@@ -38,23 +38,6 @@ in
     # NOTE; /etc, /etc/passwd included, is rebuilt at every boot. Stable ids need /var/lib/nixos.
     users.mutableUsers = false;
 
-    # NOTE; "uninitialized" makes systemd generate an id on the first boot; systemd-machine-id-commit then persists it.
-    # REF; https://nix-community.github.io/preservation/examples.html
-    boot.initrd.systemd.tmpfiles.settings.preservation."/sysroot${cfg.stateRoot}/etc/machine-id".f = {
-      argument = "uninitialized\n";
-    };
-    # NOTE; The transient id is mounted on the symlink target, not on /etc/machine-id.
-    systemd.services.systemd-machine-id-commit = {
-      unitConfig.ConditionPathIsMountPoint = [
-        "" # Reset
-        "${cfg.stateRoot}/etc/machine-id"
-      ];
-      serviceConfig.ExecStart = [
-        "" # Reset
-        "${config.systemd.package}/bin/systemd-machine-id-setup --commit --root ${cfg.stateRoot}"
-      ];
-    };
-
     # Entries with inInitrd are set up in the initrd, the others in stage 2.
     preservation.enable = true;
     preservation.preserveAt.${cfg.stateRoot} = {
@@ -64,7 +47,18 @@ in
           inInitrd = true;
           how = "symlink";
           configureParent = true;
+          # Creates the file empty when it is missing. The first boot fills it: PID 1 generates an id and writes it
+          # through the symlink, straight to the state root.
           # WARN; D-Bus breaks if this symlink points to nothing.
+          #
+          # NOTE; Decision(2026-12-25): units that only run at the first boot (ConditionFirstBoot=yes) are not supported
+          # on a host with an ephemeral root, they never run. An empty file means "not the first boot" to systemd.
+          # The alternative is a file with the text "uninitialized", as the preservation examples do. systemd then keeps
+          # the id in RAM until those units are done, which takes an override of systemd-machine-id-commit.service to
+          # get it to the state root. No host has a unit that needs it, and deploy.nu installs a host with its id
+          # already in place.
+          # REF; https://www.freedesktop.org/software/systemd/man/latest/machine-id.html#First%20Boot%20Semantics
+          # REF; https://nix-community.github.io/preservation/examples.html
           createLinkTarget = true;
         }
       ]
