@@ -86,6 +86,11 @@
   # NOTE; On by default with hardware.enableRedistributableFirmware = true.
   hardware.wirelessRegulatoryDatabase = false;
 
+  ## No containers
+  #
+  # NOTE; No host uses systemd-nspawn. NixOS installs its service template on every host.
+  systemd.suppressedSystemUnits = [ "systemd-nspawn@.service" ];
+
   ## Resolved
   #
   services.resolved = {
