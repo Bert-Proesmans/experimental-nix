@@ -28,11 +28,37 @@ let
       "${ageFile name}"
     else
       pkgs.runCommand "${name}.age" { } ''
-        echo "${self.hostname} declares the secret ${name}, which has no value: create it with maintainers/deploy.nu edit-secret" >&2
+        echo "${self.hostname} declares the secret ${name}, which has no value: create it with maintainers/deploy.nu edit-secret or generate-secrets" >&2
         exit 1
       '';
-  # The secrets without their encrypted value, the .age file of deploy.nu edit-secret.
-  missingSecrets = lib.filter (secret: !builtins.pathExists (ageFile secret.name)) secrets;
+  # The secrets without their encrypted value, the .age file of deploy.nu edit-secret or of its generation; right: the
+  # ones deploy.nu does not generate.
+  missingSecrets = lib.partition (secret: secret.generate == null) (
+    lib.filter (secret: !builtins.pathExists (ageFile secret.name)) secrets
+  );
+  # The kinds of generate that take a length.
+  lengthKinds = [
+    "passphrase"
+    "hex"
+  ];
+  # The kinds of generate that make a key pair, whose public key deploy.nu records in discovered.json.
+  # SEEALSO; maintainers/deploy.nu, KEY_PAIR_KINDS
+  keyPairKinds = [
+    "nix-signing-key"
+    "age-key"
+    "ssh-key"
+  ];
+  # The key pairs with an encrypted private key, but without their public key.
+  missingPublicKeys = lib.filter (
+    secret:
+    lib.elem secret.generate keyPairKinds
+    && builtins.pathExists (ageFile secret.name)
+    && secret.publicKey == null
+  ) secrets;
+  # The public keys discovered.json records for no generated key pair of this host.
+  stalePublicKeys = lib.subtractLists (map (secret: secret.name) (
+    lib.filter (secret: lib.elem secret.generate keyPairKinds) secrets
+  )) (lib.attrNames self.secretPublicKeys);
 
   credentialName = lib.types.strMatching "[A-Za-z0-9_][A-Za-z0-9_-]*";
   # The units that load credentials, through systemd.<type>.<name>.secrets. NixOS declares no swap units: swapDevices
@@ -109,11 +135,11 @@ in
       The system carries the values in encrypted form (modules/personality/<host>/secrets/<name>.age), and the host
       decrypts them early in the boot with its host private key. A changed value reaches the host like any other change
       of its configuration, and an older generation keeps the values it was built with.
-      SEEALSO; maintainers/deploy.nu (edit-secret), which stores the values.
+      SEEALSO; maintainers/deploy.nu (edit-secret, generate-secrets), which stores and generates the values.
     '';
     type = lib.types.attrsOf (
       lib.types.submodule (
-        { name, ... }:
+        { name, config, ... }:
         {
           options = {
             name = lib.mkOption {
@@ -122,9 +148,50 @@ in
               description = "The name of the credential, by which units load it.";
             };
             rotate = lib.mkOption {
-              type = lib.types.str;
+              type = lib.types.nullOr lib.types.str;
+              default = null;
               example = "Discord: channel settings, Integrations, Webhooks, copy the URL of the webhook";
-              description = "Where the issuer rotates the value; reset-all-secrets prints it.";
+              description = ''
+                Where the issuer rotates the value; reset-all-secrets prints it. For a value owned outside this
+                repository, like an API token, which deploy.nu edit-secret stores. Set exactly one of rotate and
+                generate.
+              '';
+            };
+            generate = lib.mkOption {
+              type = lib.types.nullOr (lib.types.enum (lengthKinds ++ keyPairKinds));
+              default = null;
+              example = "nix-signing-key";
+              description = ''
+                The kind of value deploy.nu generates while the repository has none (generate-secrets, install), for a
+                value this repository owns. To replace it, delete the .age file and run generate-secrets;
+                reset-all-secrets generates every one anew. Set exactly one of rotate and generate.
+                  passphrase       random letters and digits, length is the number of characters
+                  hex              random bytes as lowercase hex, length is the number of bytes
+                  nix-signing-key  a nix store signing key (secret-key-files), named <host>-<YYYYMMDD> after the day it
+                                   was made; WARN, a second one made that day gets the same name
+                  age-key          an age private key (an identity)
+                  ssh-key          an ed25519 OpenSSH private key without passphrase, commented <host>-<name>
+                The key pairs keep their public key in publicKey.
+              '';
+            };
+            length = lib.mkOption {
+              type = lib.types.nullOr lib.types.ints.positive;
+              default = null;
+              description = "The characters of a generated passphrase, or the bytes of a generated hex value; only for those.";
+            };
+            publicKey = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              readOnly = true;
+              default =
+                if lib.elem config.generate keyPairKinds then
+                  self.secretPublicKeys.${config.name} or null
+                else
+                  null;
+              defaultText = lib.literalMD "`config.proesmans.facts.self.secretPublicKeys.<name>` of a key pair, or null";
+              description = ''
+                The public key of a generated key pair, which deploy.nu records in the discovered.json of the host
+                (facts secretPublicKeys, which other hosts read); null until it is generated, and for other kinds.
+              '';
             };
           };
         }
@@ -161,6 +228,22 @@ in
           message = "proesmans.secrets: ${self.hostname} names a secret host-key, the name of its host key pair: they share modules/personality/${self.hostname}/secrets/<name>.age.";
         }
         {
+          assertion = lib.all (secret: (secret.rotate == null) != (secret.generate == null)) secrets;
+          message = "proesmans.secrets: every secret sets exactly one of rotate (a value owned elsewhere) and generate (a value deploy.nu makes), these do not: ${
+            toString (
+              map (secret: secret.name) (
+                lib.filter (secret: (secret.rotate == null) == (secret.generate == null)) secrets
+              )
+            )
+          }";
+        }
+        {
+          assertion = lib.all (
+            secret: lib.elem secret.generate lengthKinds == (secret.length != null)
+          ) secrets;
+          message = "proesmans.secrets: length goes with generate = passphrase or hex, and only with those.";
+        }
+        {
           assertion = unknownSecrets == [ ];
           message = "systemd.<type>.<name>.secrets: every entry must be the credential name of a proesmans.secrets entry, these are not: ${toString unknownSecrets}";
         }
@@ -171,10 +254,23 @@ in
       }) loaders;
 
       warnings =
-        lib.optional (missingSecrets != [ ])
+        lib.optional (missingSecrets.right != [ ])
           "proesmans.secrets: ${self.hostname} declares secrets without a value, create them with maintainers/deploy.nu edit-secret ${self.hostname} <name>: ${
-            toString (map (secret: secret.name) missingSecrets)
-          }";
+            toString (map (secret: secret.name) missingSecrets.right)
+          }"
+        ++
+          lib.optional (missingSecrets.wrong != [ ])
+            "proesmans.secrets: ${self.hostname} declares generated secrets without a value yet, maintainers/deploy.nu generate-secrets ${self.hostname} makes them (install does too): ${
+              toString (map (secret: secret.name) missingSecrets.wrong)
+            }"
+        ++
+          lib.optional (missingPublicKeys != [ ])
+            "proesmans.secrets: ${self.hostname} has key pairs without their public key, restore it with git or delete their .age file and run maintainers/deploy.nu generate-secrets ${self.hostname}: ${
+              toString (map (secret: secret.name) missingPublicKeys)
+            }"
+        ++
+          lib.optional (stalePublicKeys != [ ])
+            "proesmans.secrets: the discovered.json of ${self.hostname} records public keys of no generated key pair, remove them from its secretPublicKeys: ${toString stalePublicKeys}";
 
       proesmans.deploy.helpers = [ storeHostKey ];
     }

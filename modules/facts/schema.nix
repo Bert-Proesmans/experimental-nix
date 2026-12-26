@@ -160,6 +160,18 @@ let
             Generated, see discovered.json: deploy.nu makes them before the install and pins later ssh sessions to them.
           '';
         };
+        secretPublicKeys = mkOption {
+          type = types.attrsOf types.str;
+          default = { };
+          example = {
+            nix-signing-key = "builder-20261221:J3gEHgWCQA7NKmcoKOVeUEdTSg7T67C3WxCGiB9BlxY=";
+          };
+          description = ''
+            The public keys of the key pairs deploy.nu generated for proesmans.secrets of this host, by secret name; the
+            host reads them as proesmans.secrets.<name>.publicKey, its peers here.
+            Generated, see discovered.json: deploy.nu records them when it generates the key pair.
+          '';
+        };
         services = mkOption {
           default = { };
           description = ''

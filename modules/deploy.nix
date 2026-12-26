@@ -74,7 +74,14 @@ in
     '';
     default = {
       facts = self;
-      secrets = map (secret: { inherit (secret) name rotate; }) (lib.attrValues config.proesmans.secrets);
+      secrets = map (secret: {
+        inherit (secret)
+          name
+          rotate
+          generate
+          length
+          ;
+      }) (lib.attrValues config.proesmans.secrets);
       # Where the host keeps its state: the state root of an ephemeral root, else the root itself.
       stateRoot = lib.defaultTo "/" stateRoot;
       inherit (cfg) hostKeyFile;
