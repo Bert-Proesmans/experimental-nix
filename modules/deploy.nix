@@ -56,6 +56,16 @@ in
     '';
   };
 
+  options.proesmans.deploy.hostKeyFile = lib.mkOption {
+    type = lib.types.str;
+    readOnly = true;
+    default = "/var/lib/secrets/host-key";
+    description = ''
+      Where the host keeps its host private key, which decrypts its secrets (modules/secrets). A host with a TPM holds it
+      as a systemd credential sealed to that TPM, any other host as it is.
+    '';
+  };
+
   options.proesmans.deploy.manifest = lib.mkOption {
     readOnly = true;
     description = ''
@@ -67,6 +77,7 @@ in
       secrets = map (secret: { inherit (secret) name rotate; }) (lib.attrValues config.proesmans.secrets);
       # Where the host keeps its state: the state root of an ephemeral root, else the root itself.
       stateRoot = lib.defaultTo "/" stateRoot;
+      inherit (cfg) hostKeyFile;
       inherit preserved;
       inherit (config.proesmans.encrypt) volumeKeys;
       sshHostKeys = map (hostKey config.proesmans.facts.hostName) config.services.openssh.hostKeys;

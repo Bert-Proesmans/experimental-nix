@@ -9,18 +9,35 @@ let
   secrets = lib.attrValues config.proesmans.secrets;
   stateRoot = config.proesmans.ephemeral.stateRoot;
 
-  store = "/var/lib/credstore.encrypted";
-  key = if self.tpm then "host+tpm2" else "host";
-  # The key of --with-key=host, which systemd-creds makes when it is missing.
-  hostSecret = "/var/lib/systemd/credential.secret";
+  # Where the host private key lies, sealed to the TPM of a host that has one. deploy.nu stores it at install, and with
+  # push-host-key after a rotation.
+  hostKeyFile = config.proesmans.deploy.hostKeyFile;
+  # The decrypted secrets, from which the units load their credentials.
+  store = "/run/credstore";
+  # The unit that decrypts a secret into the store.
+  secretUnit = name: "secret-${name}";
+  # The encrypted value of a secret in the repository.
+  ageFile = name: ../personality + "/${self.hostname}/secrets/${name}.age";
+  # The encrypted value of a secret in the system.
+  #
+  # NOTE; A missing value fails the build of the system. Evaluation only warns, because ci.nix evaluates every host at
+  # once and one missing value would stop all of them.
+  encryptedValue =
+    name:
+    if builtins.pathExists (ageFile name) then
+      "${ageFile name}"
+    else
+      pkgs.runCommand "${name}.age" { } ''
+        echo "${self.hostname} declares the secret ${name}, which has no value: create it with maintainers/deploy.nu edit-secret" >&2
+        exit 1
+      '';
+  # The secrets without their encrypted value, the .age file of deploy.nu edit-secret.
+  missingSecrets = lib.filter (secret: !builtins.pathExists (ageFile secret.name)) secrets;
 
   credentialName = lib.types.strMatching "[A-Za-z0-9_][A-Za-z0-9_-]*";
   # The units that load credentials, through systemd.<type>.<name>.secrets. NixOS declares no swap units: swapDevices
   # becomes fstab, whose generator sets no credentials.
-  loaders =
-    lib.attrValues config.systemd.services
-    ++ lib.attrValues config.systemd.sockets
-    ++ config.systemd.mounts;
+  loaders = lib.attrValues config.systemd.services ++ config.systemd.mounts;
   # The credential names that a unit loads, but no proesmans.secrets entry has.
   unknownSecrets = lib.subtractLists (map (secret: secret.name) secrets) (
     lib.concatMap (unit: unit.secrets) loaders
@@ -29,7 +46,7 @@ let
   credentialIds =
     unit:
     let
-      settings = unit.serviceConfig or unit.socketConfig or unit.mountConfig;
+      settings = unit.serviceConfig or unit.mountConfig;
     in
     map (entry: lib.head (lib.splitString ":" entry)) (
       lib.concatMap (option: lib.toList (settings.${option} or [ ])) [
@@ -39,75 +56,47 @@ let
         "SetCredentialEncrypted"
       ]
     );
-  # The units to restart after each credential changes, by credential name: the services that load it, and its
-  # restartUnits.
-  restart = lib.listToAttrs (
-    map (
-      secret:
-      lib.nameValuePair secret.name (
-        lib.unique (
-          map (service: service.name) (
-            lib.filter (service: lib.elem secret.name service.secrets) (lib.attrValues config.systemd.services)
-          )
-          ++ secret.restartUnits
-        )
-      )
-    ) secrets
-  );
 
   # Lets a unit load proesmans.secrets entries, through the exec settings in its <section>.
   loadSecrets =
     section:
     { config, ... }:
+    let
+      names = lib.unique config.secrets;
+      units = map (name: "${secretUnit name}.service") names;
+    in
     {
       options.secrets = lib.mkOption {
         type = lib.types.listOf credentialName;
         default = [ ];
         example = lib.literalExpression "[ config.proesmans.secrets.discord-log-webhook.name ]";
         description = ''
-          The proesmans.secrets entries, by credential name, that this unit loads as systemd credentials. A service
-          restarts when one of them changes; another unit reads the new value when it next starts, unless the
-          restartUnits of the secret list it.
+          The proesmans.secrets entries, by credential name, that this unit loads as systemd credentials. A switch to a
+          system with another value restarts the services that load it; a mount reads the new value when it next starts.
         '';
       };
-      config = lib.mkIf (config.secrets != [ ]) {
-        ${section}.LoadCredentialEncrypted = map (name: "${name}:${store}/${name}") (
-          lib.unique config.secrets
-        );
-        # NOTE; Literal: tpm2.target comes from the upstream systemd units, config.systemd.targets has no tpm2 entry.
-        after = lib.mkIf self.tpm [ "tpm2.target" ];
+      config = lib.mkIf (names != [ ]) {
+        ${section}.LoadCredential = map (name: "${name}:${store}/${name}") names;
+        after = units;
+        # NOTE; systemd passes a restart of the secret unit on to the units that require it. That suits a service, but
+        # would unmount a file system in use. The missing file still stops a mount that only wants the unit.
+        requires = lib.mkIf (section == "serviceConfig") units;
+        wants = lib.mkIf (section != "serviceConfig") units;
       };
     };
 
-  storeCredential = pkgs.writeNushellApplication {
-    name = "deploy-store-credential";
+  storeHostKey = pkgs.writeShellApplication {
+    name = "deploy-store-host-key";
     runtimeInputs = [
-      config.systemd.package # systemd-creds systemctl
-      pkgs.coreutils # install wc chmod mv
+      config.systemd.package # systemd-creds
+      pkgs.coreutils # install dirname cat chmod mv rm
+      pkgs.rage # rage-keygen
     ];
     runtimeEnv = {
-      CREDENTIAL_STORE = store;
-      CREDENTIAL_KEY = key;
-      CREDENTIAL_UNITS = builtins.toJSON restart;
-      SYSTEMD_CREDENTIAL_SECRET = hostSecret;
+      HOST_KEY_FILE = hostKeyFile;
+      HOST_KEY_TPM = if self.tpm then "1" else "0";
     };
-    text = builtins.readFile ./store-credential.nu;
-  };
-
-  listCredentials = pkgs.writeShellApplication {
-    name = "deploy-list-credentials";
-    runtimeInputs = [
-      pkgs.coreutils # sort
-      pkgs.findutils
-    ];
-    runtimeEnv.CREDENTIAL_STORE = store;
-    text = builtins.readFile ./list-credentials.sh;
-  };
-
-  removeCredential = pkgs.writeNushellApplication {
-    name = "deploy-remove-credential";
-    runtimeEnv.CREDENTIAL_STORE = store;
-    text = builtins.readFile ./remove-credential.nu;
+    text = builtins.readFile ./store-host-key.sh;
   };
 in
 {
@@ -115,8 +104,12 @@ in
     default = { };
     description = ''
       The secrets that services running on this host need to do their work: API tokens, webhook URLs, passwords. A unit
-      loads one as a systemd credential through systemd.<services|sockets|mounts>.<name>.secrets.
-      SEEALSO; maintainers/deploy.nu (edit-secret, push-secrets), which stores and delivers the values.
+      loads one as a systemd credential through systemd.<services|mounts>.<name>.secrets.
+
+      The system carries the values in encrypted form (modules/personality/<host>/secrets/<name>.age), and the host
+      decrypts them early in the boot with its host private key. A changed value reaches the host like any other change
+      of its configuration, and an older generation keeps the values it was built with.
+      SEEALSO; maintainers/deploy.nu (edit-secret), which stores the values.
     '';
     type = lib.types.attrsOf (
       lib.types.submodule (
@@ -133,28 +126,16 @@ in
               example = "Discord: channel settings, Integrations, Webhooks, copy the URL of the webhook";
               description = "Where the issuer rotates the value; reset-all-secrets prints it.";
             };
-            restartUnits = lib.mkOption {
-              # NOTE; A systemd unit name that cannot read as an option (leading -) or a glob (*?[) to systemctl.
-              type = lib.types.listOf (lib.types.strMatching "[A-Za-z0-9:_.\\\\][A-Za-z0-9@:_.\\\\-]*\\.[a-z]+");
-              default = [ ];
-              example = lib.literalExpression "[ config.systemd.sockets.nix-daemon.name ]";
-              description = ''
-                The units to restart after the value changes, besides the services that load it; by full unit name, of
-                any type.
-              '';
-            };
           };
         }
       )
     );
   };
 
-  # NOTE; The unit types that take LoadCredentialEncrypted=.
+  # WARN; systemd hands no credentials to the commands of a socket unit: it accepts LoadCredential= there and ignores it.
+  # REF; https://github.com/systemd/systemd/blob/v262/src/core/socket.c (socket_spawn)
   options.systemd.services = lib.mkOption {
     type = lib.types.attrsOf (lib.types.submodule (loadSecrets "serviceConfig"));
-  };
-  options.systemd.sockets = lib.mkOption {
-    type = lib.types.attrsOf (lib.types.submodule (loadSecrets "socketConfig"));
   };
   options.systemd.mounts = lib.mkOption {
     type = lib.types.listOf (lib.types.submodule (loadSecrets "mountConfig"));
@@ -180,15 +161,6 @@ in
           message = "proesmans.secrets: ${self.hostname} names a secret host-key, the name of its host key pair: they share modules/personality/${self.hostname}/secrets/<name>.age.";
         }
         {
-          assertion =
-            secrets == [ ]
-            || stateRoot == null
-            || lib.any (entry: entry.directory == dirOf hostSecret) (
-              config.preservation.preserveAt.${stateRoot}.directories
-            );
-          message = "proesmans.secrets: the credentials need the host key ${hostSecret}, but ${self.hostname} does not preserve ${dirOf hostSecret}: enable proesmans.ephemeral.preserveCommon or add it to preservation.preserveAt.${stateRoot}.directories.";
-        }
-        {
           assertion = unknownSecrets == [ ];
           message = "systemd.<type>.<name>.secrets: every entry must be the credential name of a proesmans.secrets entry, these are not: ${toString unknownSecrets}";
         }
@@ -198,20 +170,86 @@ in
         message = "systemd.<type>.<name>.secrets: ${unit.name} also passes in one of ${toString unit.secrets} through another LoadCredential*/SetCredential* entry: give the secret another credential name (proesmans.secrets.<name>.name) or drop that entry.";
       }) loaders;
 
-      proesmans.deploy.helpers = [
-        storeCredential
-        listCredentials
-        removeCredential
-      ];
+      warnings =
+        lib.optional (missingSecrets != [ ])
+          "proesmans.secrets: ${self.hostname} declares secrets without a value, create them with maintainers/deploy.nu edit-secret ${self.hostname} <name>: ${
+            toString (map (secret: secret.name) missingSecrets)
+          }";
+
+      proesmans.deploy.helpers = [ storeHostKey ];
     }
 
-    (lib.mkIf (secrets != [ ] && stateRoot != null) {
+    # NOTE; Also without secrets, because install stores the host private key on every host: the first secret is then a
+    # change of the configuration only.
+    (lib.mkIf (stateRoot != null) {
       preservation.preserveAt.${stateRoot}.directories = [
         {
-          directory = store;
+          directory = dirOf hostKeyFile;
           mode = "0700";
         }
       ];
+    })
+
+    (lib.mkIf (secrets != [ ]) {
+      # WARN; A file system of its own, because the kernel swaps the pages of /run out, on some hosts to a disk that is
+      # not encrypted.
+      systemd.mounts = [
+        {
+          description = "Decrypted secrets";
+          what = "tmpfs";
+          where = store;
+          type = "tmpfs";
+          options = lib.concatStringsSep "," [
+            "mode=0700"
+            "noswap"
+            "nodev"
+            "nosuid"
+            "noexec"
+          ];
+          unitConfig.DefaultDependencies = false;
+          conflicts = [ "umount.target" ];
+          before = [ "umount.target" ];
+        }
+      ];
+
+      systemd.services = lib.listToAttrs (
+        map (
+          { name, ... }:
+          lib.nameValuePair (secretUnit name) {
+            description = "Decrypt the secret ${name}";
+            # NOTE; Literal: these targets come from the upstream systemd units, config.systemd.targets has no entry for
+            # them.
+            wantedBy = [ "sysinit.target" ];
+            before = [
+              "sysinit.target"
+              "shutdown.target"
+            ];
+            conflicts = [ "shutdown.target" ];
+            after = lib.mkIf self.tpm [ "tpm2.target" ];
+            unitConfig = {
+              DefaultDependencies = false;
+              RequiresMountsFor = [
+                store
+                hostKeyFile
+              ];
+            };
+            # WARN; Keep this off: a switch would stop this unit and start it again. The stop takes the services that
+            # require it along, and only a restart brings them back.
+            stopIfChanged = false;
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              UMask = "0077";
+              # NOTE; %d is the credential directory of this unit. The file holds two keys after a rotation of the host
+              # key pair, and rage tries both.
+              ${if self.tpm then "LoadCredentialEncrypted" else "LoadCredential"} = "host-key:${hostKeyFile}";
+              ExecStart = "${lib.getExe pkgs.rage} --decrypt --identity %d/host-key --output ${store}/${name} ${encryptedValue name}";
+              # NOTE; Runs after a failed start as well, so a value that does not decrypt leaves no older one behind.
+              ExecStopPost = "${lib.getExe' pkgs.coreutils "rm"} --force ${store}/${name}";
+            };
+          }
+        ) secrets
+      );
     })
   ];
 }

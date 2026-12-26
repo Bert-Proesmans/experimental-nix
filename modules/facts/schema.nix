@@ -147,8 +147,8 @@ let
           type = types.bool;
           default = false;
           description = ''
-            Whether the machine has a TPM 2.0 (/dev/tpmrm0): its credentials are sealed with host+tpm2 instead of host
-            (modules/secrets), and deploy.nu checks the installer for one.
+            Whether the machine has a TPM 2.0 (/dev/tpmrm0): its host private key, which decrypts its secrets
+            (modules/secrets), is sealed to it, and deploy.nu checks the installer for one.
           '';
         };
         sshHostPublicKeys = mkOption {

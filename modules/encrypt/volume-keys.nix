@@ -21,7 +21,11 @@ in
       description = ''
         The keys of the volumes of this host with their role, collected from the disko layout. root: the key of the LUKS
         volume named keys, typed in the initrd when no tang server answers. data: on the keys volume as
-        <keysDirectory>/<name>, opens another volume during boot.
+        <keysDirectory>/<name>, opens another volume during boot. deploy.nu keeps them in
+        modules/personality/<host>/volume-keys/<name>.age.
+
+        WARN; They are encrypted to the master public keys, because the running host holds its host private key: a key
+        encrypted to that one would open the disks to whoever is root on the host.
       '';
     };
     zfsEncryptionRoots = lib.mkOption {
@@ -48,14 +52,6 @@ in
       {
         assertion = self.encrypted || volumeKeys == [ ];
         message = "proesmans.encrypt.volumeKeys: ${self.hostname} is not encrypted, but data keys live on the keys volume.";
-      }
-      {
-        assertion = lib.all (
-          key:
-          key.name != "host-key"
-          && !lib.elem key.name (lib.mapAttrsToList (_: secret: secret.name) config.proesmans.secrets)
-        ) volumeKeys;
-        message = "proesmans.encrypt.volumeKeys: ${self.hostname} names a key like a proesmans.secrets entry or host-key: they share modules/personality/${self.hostname}/secrets/<name>.age.";
       }
     ];
 
