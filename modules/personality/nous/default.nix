@@ -13,6 +13,16 @@ let
     localSystem.system = pkgs.stdenv.hostPlatform.system;
     config.allowUnfreePredicate = pkg: builtins.elem (lib.getName pkg) [ "claude-code" ];
   };
+
+  # Settings for omp on this host.
+  #
+  # WARN; They win over the settings of the user and of a project, so omp ignores a change to them there.
+  ompSettings = (pkgs.formats.yaml { }).generate "omp-settings.yml" {
+    # NOTE; By default omp gives up when it would have to wait longer than retry.maxDelayMs (5 minutes). This waits past
+    # that cap when the provider says when the usage limit resets. Keep the cap itself, because it still stops omp from
+    # waiting on a limit without a reset time, like an account without credit.
+    retry.waitForUsageReset = true;
+  };
 in
 {
   imports = [
@@ -151,7 +161,8 @@ in
 
         # PI_CONFIG_DIR is relative to $HOME: '.config/omp' ends up under XDG_CONFIG_HOME.
         wrapProgram $out/bin/omp \
-          --set-default PI_CONFIG_DIR '.config/omp'
+          --set-default PI_CONFIG_DIR '.config/omp' \
+          --prefix PI_CONFIG_FILES : ${ompSettings}
       '';
     })
     pkgs.nushell
