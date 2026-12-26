@@ -32,6 +32,7 @@ const HOST_KEY_NAME = "host-key"
 const SECRET_PATHS = [
     ":/modules/*.recipient*" # master.recipients and host-key.recipient
     ":/modules/*.age"
+    ":/modules/*/discovered.json"
 ]
 
 def shell-quote []: string -> string {
@@ -141,8 +142,8 @@ def parse-volume-key-name [
 def parse-host-manifest [
     h: record # From parse-host-name
     manifest: record<
-        facts: record<deploy: string, encrypted: bool, tpm: bool, sshHostPublicKeys: list<string>, services: record>
-        secrets: list<record<name: string, rotate: string>>
+        facts: record<deploy: string, encrypted: bool, tpm: bool, sshHostPublicKeys: list<string>, secretPublicKeys: record, services: record>
+        secrets: list<record<name: string, rotate: oneof<nothing, string>, generate: oneof<nothing, string>>>
         volumeKeys: list<record<name: string, role: string, generate: string, length: int, installerPath: path>>
         sshHostKeys: list<record<path: path, args: list<string>>>
         stateRoot: string
@@ -178,6 +179,15 @@ def deployable-hosts []: nothing -> list<string> {
 def record-discovered [h: record, values: record] {
     let existing = if ($h.discovered_file | path exists) { open $h.discovered_file } else { {} }
     $existing | merge $values | to json --indent 2 | save --force $h.discovered_file
+}
+
+def record-secret-public-key [
+    h: record
+    name: string
+    public_key: string
+] {
+    let recorded = if ($h.discovered_file | path exists) { open $h.discovered_file | get --optional secretPublicKeys } else { null }
+    record-discovered $h { secretPublicKeys: ($recorded | default {} | merge { ($name): $public_key }) }
 }
 
 ## Secrets
@@ -290,7 +300,46 @@ def new-volume-key [volume_key: record]: nothing -> string {
     }
 }
 
-# Fail when there are uncommitted changes to secret files.
+def new-key-pair [
+    h: record
+    secret: record # A secret of the manifest that sets generate
+    run_dir: path # The private run directory: ssh-keygen writes a key pair to files only
+]: nothing -> record<private: string, public: string> {
+    match $secret.generate {
+        "nix-signing-key" => {
+            # NOTE; Every key pair needs a name of its own, because Nix finds the key of a signature by its name.
+            let key_name = $"($h.name)-(date now | format date '%Y%m%d%H%M%S')"
+            let private_key = ^nix --extra-experimental-features nix-command key generate-secret --key-name $key_name | str trim
+            { private: $private_key, public: ($private_key | ^nix --extra-experimental-features nix-command key convert-secret-to-public | str trim) }
+        }
+        "ssh-key" => {
+            let file = $run_dir | path join $"ssh-key-($secret.name)"
+            try {
+                ^ssh-keygen -q -t ed25519 -N "" -C $"($h.name)-($secret.name)" -f $file # -N "": no passphrase
+                # NOTE; Raw, with its final newline: OpenSSH refuses a private key file without it.
+                { private: (open --raw $file), public: (open --raw $"($file).pub" | str trim) }
+            } finally {
+                rm --force $file $"($file).pub"
+            }
+        }
+        _ => { error make { msg: $"($secret.name) of ($h.name) has generate = '($secret.generate)', which deploy.nu cannot make" } }
+    }
+}
+
+def generate-secrets [h: record, run_dir: path] {
+    for secret in $h.secrets {
+        if $secret.generate == null or ($secret.file | path exists) {
+            continue
+        }
+        let key_pair = new-key-pair $h $secret $run_dir
+        # NOTE; Public key first: a run that stops in between leaves no .age file, so the next run starts over.
+        record-secret-public-key $h $secret.name $key_pair.public
+        $key_pair.private | encrypt-to $secret.file $h.host_public_key_file
+        print $"Generated ($secret.name) of ($h.name): commit ($h.secrets_dir) and ($h.discovered_file)"
+    }
+}
+
+# Fail when the files of SECRET_PATHS have uncommitted changes.
 def git-guard [] {
     let dirty = ^git status --porcelain -- ...$SECRET_PATHS | str trim --right
     if ($dirty | is-not-empty) {
@@ -517,6 +566,7 @@ def "main install" [
         ensure-host-key-pair $h
         let master = unlock-master (master-private-key-file)
         let host_private_key = open-host-private-key $h $master
+        generate-secrets $h $run_dir
         # WARN; Never encrypt volume keys to the host key: host root could read the passphrase from the public repo.
         for volume_key in $h.volumeKeys {
             if not ($volume_key.file | path exists) {
@@ -617,6 +667,22 @@ def "main push-host-key" [
     }
 }
 
+# Generate the missing key pairs of a host.
+#
+# install does this too. Run it for a key pair added to an installed host, or for one whose public key other hosts must
+# list first, like a nix store signing key.
+@example "Make the nix store signing key of builder" "deploy.nu generate-secrets builder"
+def "main generate-secrets" [
+    host: string # Host name, like beta for beta.nix
+]: nothing -> nothing {
+    in-repo {|run_dir|
+        let h = load-host $host
+        ensure-host-key-pair $h
+        generate-secrets $h $run_dir
+        print $"Every key pair that ($h.name) declares has its private key in ($h.secrets_dir)"
+    }
+}
+
 # Record the tang thumbprint of a host in the repository, and bind its keys volume on the host to the tang servers.
 #
 # Run it for the tang servers first, then for the encrypted hosts that unlock from them.
@@ -654,8 +720,18 @@ def "main edit-secret" [
     name: string # A secret the host declares in proesmans.secrets
 ] {
     in-repo {|run_dir|
-        let h = parse-host-name $host
-        let secret = parse-secret-name $h $name
+        let h = load-host $host
+        let declared = $h.secrets | where {|secret| $secret.name == $name }
+        if ($declared | is-empty) {
+            error make { msg: $"($h.name) declares no secret ($name) in proesmans.secrets" }
+        }
+        let secret = $declared | first
+        if $secret.generate != null {
+            error make {
+                msg: $"($secret.name) of ($h.name) is a key pair that deploy.nu generates: an edited private key would not match its public key"
+                help: $"deploy.nu generate-secrets ($h.name) makes it; to replace it, delete ($secret.file) first"
+            }
+        }
         ensure-host-key-pair $h
         let plaintext_file = $run_dir | path join $secret.name
         if ($secret.file | path exists) {
@@ -693,7 +769,7 @@ def "main rotate-host-key-pair" [
         git-guard
         let h = parse-host-name $host
         if not ($h.host_private_key_file | path exists) {
-            error make { msg: $"($h.name) has no host key pair yet: edit-secret or install makes it" }
+            error make { msg: $"($h.name) has no host key pair yet: generate-secrets, edit-secret or install makes it" }
         }
         let old_host_private_key = open-host-private-key $h (unlock-master (master-private-key-file))
         let previous_key = $old_host_private_key | lines | where {|line| $line | str starts-with "AGE-SECRET-KEY-" } | first
@@ -795,17 +871,21 @@ def "main reset-all-secrets" [
         }
         for h in $hosts {
             ensure-host-key-pair $h
+            if ($h.facts.secretPublicKeys | is-not-empty) {
+                record-discovered $h { secretPublicKeys: {} }
+            }
+            generate-secrets $h $run_dir
         }
 
-        print $"Master public key is now ($new_master.public): commit ($MASTER_PUBLIC_KEYS_FILE), modules/personality/*/secrets and modules/personality/*/volume-keys"
+        print $"Master public key is now ($new_master.public): commit ($MASTER_PUBLIC_KEYS_FILE), modules/personality/*/secrets, modules/personality/*/volume-keys and modules/personality/*/discovered.json"
         print $"Unlock with the new master private key from now on: export DEPLOY_MASTER_PRIVATE_KEY_FILE=($new_master_private_key_file | shell-quote)"
         for h in $hosts {
-            for secret in $h.secrets {
+            for secret in ($h.secrets | where {|secret| $secret.generate == null }) {
                 print $"Enter a new value \(($secret.rotate)) with:\n  deploy.nu edit-secret ($h.name) ($secret.name)"
             }
         }
-        # WARN; Assumes a host with a discovered.json was deployed.
-        let deployed = $hosts | where {|h| $h.discovered_file | path exists } | get name
+        # NOTE; Only install records sshd host keys, so a host that has them is installed.
+        let deployed = $hosts | where {|h| $h.facts.sshHostPublicKeys | is-not-empty } | get name
         if ($deployed | is-not-empty) {
             print $"Installed with the old secrets and volume keys, reinstall them: ($deployed | str join ', ')"
         }
