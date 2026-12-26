@@ -54,7 +54,7 @@ in
     hostPkgs.runCommand "maintainers-check"
       {
         nativeBuildInputs = [
-          hostPkgs.nushell
+          hostPkgs.unstable.nushell # Runs the scripts of writeNushellApplication
           hostPkgs.nu-lint
         ];
       }

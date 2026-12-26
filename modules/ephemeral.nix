@@ -26,9 +26,10 @@ in
     type = lib.types.bool;
     default = true;
     description = ''
-      Whether to keep /var/lib/systemd (the credential host key of proesmans.secrets, the random seed, the timer stamps),
-      /var/lib/nixos (the allocated uids and gids, so files on the state root keep their owner) and /var/log (the
-      journal, cap it with services.journald.settings.Journal).
+      Whether to keep these locations on the state root:
+      - /var/lib/systemd: the random seed, the timer stamps and the key of encrypted credentials (credential.secret)
+      - /var/lib/nixos: the allocated uids and gids, so files on the state root keep their owner
+      - /var/log: the journal, cap it with services.journald.settings.Journal
     '';
   };
 

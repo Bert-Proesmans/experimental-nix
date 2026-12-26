@@ -29,12 +29,6 @@
 #
 #   _Default behavior:_ run `nu-check` (check syntax but don't execute commands). It does linting with `nu-lint` (experimental linter).
 #
-# `inheritPath` (Bool, _optional_)
-#
-# : Whether the script will inherit the PATH from its parent environment.
-#
-#   _Default:_ `true`
-#
 # `meta` (Attribute set, _optional_)
 #
 # : `stdenv.mkDerivation`'s `meta` argument
@@ -99,7 +93,6 @@
   passthru ? { },
   checkPhase ? null,
   derivationArgs ? { },
-  inheritPath ? true,
   bashCompletion ? null,
   autoComplete ? true,
 }@args:
@@ -132,6 +125,7 @@ let
     preferLocalBuild = false;
 
     # NOTE; `nu --no-config-file` as interpreter: a script must not depend on the config of whoever runs it.
+    # NOTE; The kernel hands everything after the interpreter over as one argument, so there is room for one flag.
     text = ''
       #!${nu} --no-config-file
     ''
@@ -140,7 +134,7 @@ let
       ${lib.concatMapAttrsStringSep "" (key: value: "  ${nuString key}: ${nuString value}\n") runtimeEnv}}
     ''
     + ''
-      $env.PATH = ${if inheritPath then "(${nuList binPaths} ++ $env.PATH)" else nuList binPaths}
+      $env.PATH = (${nuList binPaths} ++ $env.PATH)
 
       ${text}
     '';

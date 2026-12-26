@@ -18,10 +18,12 @@ let
     name = "deploy-rebind-volumes";
     runtimeInputs = [
       pkgs.clevis
-      pkgs.cryptsetup
       pkgs.coreutils # cat
+      pkgs.cryptsetup
+      pkgs.curl # for clevis, whose package leaves it out
+      pkgs.gawk # awk, for clevis, whose package leaves it out
     ];
-    runtimeEnv.LUKS_DEVICES = builtins.toJSON cfg.binding.devices;
+    runtimeEnv.LUKS_DEVICE = config.boot.initrd.luks.devices.keys.device;
     text = builtins.readFile ./rebind-volumes.nu;
   };
 in
@@ -41,12 +43,10 @@ in
     binding = lib.mkOption {
       readOnly = true;
       description = ''
-        What deploy.nu binds the keys volume to: `devices`, the LUKS devices; `sss`, the clevis sss pin with one tang
-        share per armed peer, null while fewer than `threshold` peers are armed; `unarmed`, the peers without a
-        thumbprint.
+        What deploy.nu binds the keys volume to: `sss`, the clevis sss pin with one tang share per armed peer, null
+        while fewer than `threshold` peers are armed; `unarmed`, the peers without a thumbprint.
       '';
       default = {
-        devices = [ config.boot.initrd.luks.devices.keys.device ];
         sss =
           if lib.length armed < cfg.threshold then
             null

@@ -132,7 +132,7 @@ let
           type = types.nullOr types.str;
           default = null;
           example = "microsoft";
-          description = "Generated, see discovered.json: what systemd-detect-virt reports, \"none\" on bare metal. Null until discovered.";
+          description = "Generated, see discovered.json: the Virtualization property of systemd, or \"none\" on bare metal. Null until discovered.";
         };
         tangThumbprint = mkOption {
           type = types.nullOr (types.strMatching "[A-Za-z0-9_-]{43}"); # base64url SHA-256 (jose jwk thp --algorithm S256)
@@ -147,8 +147,8 @@ let
           type = types.bool;
           default = false;
           description = ''
-            Whether the machine has a TPM 2.0 (/dev/tpmrm0): its credentials are sealed with host+tpm2 instead of host
-            (modules/secrets), and deploy.nu checks the installer for one.
+            Whether the machine has a TPM 2.0 (/dev/tpmrm0): its host private key, which decrypts its secrets
+            (modules/secrets), is sealed to it, and deploy.nu checks the installer for one.
           '';
         };
         sshHostPublicKeys = mkOption {

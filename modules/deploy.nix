@@ -52,7 +52,8 @@ in
     type = lib.types.listOf lib.types.package;
     default = [ ];
     description = ''
-      Programs that help install and update the host. The builder account may run each with sudo, without a password.
+      Programs that help install and update the host. The builder account may run each of them as root without
+      arguments. Helpers must read their inputs from stdin.
     '';
   };
 
@@ -95,19 +96,27 @@ in
 
     # Lets builder run each helper as root without a password.
     #
-    # WARN; Keep this the path that the deploy scripts call. sudo compares paths, and does not notice that this one is a
-    # link to the program in the package of the helper: with lib.getExe here, it refuses the call.
+    # NOTE; The helpers are allowed by their path in /run/current-system/sw/bin (environment.systemPackages), because
+    # it stays the same across updates. A /nix/store path changes with every update of a helper, and the deploy scripts
+    # would have to resolve it before each call: needless complexity.
     #
-    # REF; https://github.com/trifectatechfoundation/sudo-rs/blob/v0.2.16/src/common/resolve.rs#L305-L317
+    # WARN; The `""` refuses every argument, because nushell can run part of an argument as code: up to 0.117.0,
+    # `--help;<command>` runs the command as root.
     security.sudo-rs.extraRules = [
       {
         users = [ config.users.users.builder.name ];
         runAs = "root";
         commands = map (helper: {
-          command = "/run/current-system/sw/bin/${helper.meta.mainProgram}";
+          command = ''/run/current-system/sw/bin/${helper.meta.mainProgram} ""'';
           options = [ "NOPASSWD" ];
         }) cfg.helpers;
       }
     ];
+
+    # WARN; Without this, sudo hands over the PATH of builder. A program that a helper misses in its own packages then
+    # comes from there and runs as root, eg clevis-luks, which clevis looks for and no package has.
+    security.sudo-rs.extraConfig = ''
+      Defaults:${config.users.users.builder.name} secure_path="/run/current-system/sw/bin"
+    '';
   };
 }
