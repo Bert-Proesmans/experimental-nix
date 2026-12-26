@@ -236,7 +236,7 @@ def save-host-key-pair [
 }
 
 def open-host-private-key [h: record, master: record<private: string, public: string>]: nothing -> string {
-    let host_private_key = decrypt-as $h.host_private_key_file $master.private | collect
+    let host_private_key = decrypt-as $h.host_private_key_file $master.private | decode utf-8
     let derived_host_public_key = $host_private_key | ^rage-keygen -y | collect | lines | first # -y: derive the public key
     let recorded_host_public_key = open --raw $h.host_public_key_file | str trim
     if $derived_host_public_key != $recorded_host_public_key {
@@ -260,10 +260,11 @@ def ensure-host-key-pair [h: record] {
     print $"Made the host key pair of ($h.name): commit ($h.secrets_dir)"
 }
 
-# Decrypt a file to pipe out with a private key.
-def decrypt-as [encrypted_file: path, private_key: string] {
+# Decrypt a file with a private key.
+def decrypt-as [encrypted_file: path, private_key: string]: nothing -> binary {
+    # NOTE; Binary, because nushell strips the final newline from command output that it collects as text.
     # WARN; Pass secrets on stdin only: other processes can read arguments and the environment through /proc.
-    $private_key | ^rage --decrypt --identity - $encrypted_file
+    $private_key | ^rage --decrypt --identity - $encrypted_file | into binary
 }
 
 # Encrypt stdin into encrypted_file for every public key in public_keys_file.
@@ -415,8 +416,7 @@ def update-unlock [
             error make { msg: $"($root_volume_key.file) is missing: ($h.name) runs with a root key that is not in the repository. Restore the file, or reinstall ($h.name) when reset-all-secrets deleted it" }
         }
         let master = if $opened_master == null { unlock-master (master-private-key-file) } else { $opened_master }
-        # NOTE; Binary, because a trailing newline belongs to the passphrase and nushell strips it from text.
-        { sss: $h.binding.sss, key: (decrypt-as $root_volume_key.file $master.private | into binary | encode base64) }
+        { sss: $h.binding.sss, key: (decrypt-as $root_volume_key.file $master.private | encode base64) }
             | to json --raw
             | ssh-run-as-root $session deploy-rebind-volumes
         print $"Bound the keys volume of ($h.name) to its tang servers: rerun deploy.nu update-unlock for ($h.name) when they change"
