@@ -1,9 +1,13 @@
 let
   host = "buddy.alpha.proesmans.eu";
+  # WARN; Assumes that the installed host takes over /var/lib/tailscale of buddy in the reference configuration, or gets
+  # its address back in the Tailscale admin console. A new node gets another address.
+  tailscaleAddress = "100.116.84.29";
 in
 {
   domain = "alpha.proesmans.eu";
   encrypted = true;
+  inherit tailscaleAddress;
 
   services.ssh = {
     port = 22;
@@ -22,5 +26,13 @@ in
     ];
     scheme = "http";
     inherit host;
+  };
+
+  # Receives the backups of gale, backup.nix.
+  services.zrepl = {
+    port = 8888;
+    scheme = "tcp";
+    host = tailscaleAddress;
+    exposure = "tailnet"; # zrepl knows its clients by their tailnet address
   };
 }

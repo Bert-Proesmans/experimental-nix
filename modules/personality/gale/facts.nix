@@ -7,6 +7,11 @@ in
   domain = "sn0000.vcn0000.oraclevcn.com";
   encrypted = true;
 
+  # TODO; Fill in once gale has joined the tailnet, using;
+  # tailscale ip --4
+  # Until then buddy has no sink for the backups of gale.
+  tailscaleAddress = null;
+
   services.ssh = {
     port = 22;
     scheme = "ssh";
@@ -23,5 +28,18 @@ in
     ];
     scheme = "http";
     inherit host;
+  };
+
+  # Nginx serves the pictures to the internet, tls-termination.nix.
+  # WARN; The security list of the VCN filters in front of the host: open both ports there too.
+  services.http = {
+    port = 80;
+    scheme = "http";
+    host = "pictures.proesmans.eu";
+  };
+  services.https = {
+    port = 443;
+    scheme = "https";
+    host = "pictures.proesmans.eu";
   };
 }

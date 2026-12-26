@@ -18,5 +18,6 @@
     ./oom.nix
     ./secrets
     ./ssh.nix
+    ./tailnet.nix
   ];
 }

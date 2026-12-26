@@ -193,6 +193,17 @@ in
                 (facts secretPublicKeys, which other hosts read); null until it is generated, and for other kinds.
               '';
             };
+            path = lib.mkOption {
+              type = lib.types.str;
+              readOnly = true;
+              default = "${store}/${config.name}";
+              defaultText = lib.literalMD "the decrypted value, readable by root";
+              description = ''
+                The file with the decrypted value, for an upstream option that takes the path of a secret and hands it to
+                its unit as a credential. List the secret in systemd.services.<name>.secrets of that unit too: that orders
+                the unit after the decryption, and restarts it along with a changed value.
+              '';
+            };
           };
         }
       )

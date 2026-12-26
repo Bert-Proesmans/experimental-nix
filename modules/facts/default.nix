@@ -2,10 +2,10 @@
 let
   self = config.proesmans.facts.self;
   exposedPorts =
-    protocol:
+    exposure: protocol:
     lib.mapAttrsToList (_: service: service.port) (
       lib.filterAttrs (
-        _: service: service.exposure == "lan" && service.protocol == protocol
+        _: service: service.exposure == exposure && service.protocol == protocol
       ) self.services
     );
   # WARN; Assumes the hosts of the same domain share a link: mDNS is link-local.
@@ -47,8 +47,14 @@ in
     services.openssh.ports = lib.mkIf (self.services ? ssh) [ self.services.ssh.port ];
     services.openssh.openFirewall = lib.mkIf (self.services ? ssh) false;
 
-    networking.firewall.allowedTCPPorts = exposedPorts "tcp";
-    networking.firewall.allowedUDPPorts = exposedPorts "udp";
+    networking.firewall.allowedTCPPorts = exposedPorts "lan" "tcp";
+    networking.firewall.allowedUDPPorts = exposedPorts "lan" "udp";
+    networking.firewall.interfaces = lib.mkIf config.proesmans.tailnet.enable {
+      ${config.services.tailscale.interfaceName} = {
+        allowedTCPPorts = exposedPorts "tailnet" "tcp";
+        allowedUDPPorts = exposedPorts "tailnet" "udp";
+      };
+    };
 
     proesmans.dnssd.services = lib.mapAttrs (_: service: {
       type = service.mdns;
