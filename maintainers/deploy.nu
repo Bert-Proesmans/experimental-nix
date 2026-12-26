@@ -51,15 +51,13 @@ const MASTER_PUBLIC_KEYS_HEADER = "# Managed by maintainers/deploy.nu: the maste
 # validated text flows on.
 const HOST_NAME = '^(?<name>[a-z][a-z0-9-]*)$'
 const SECRET_NAME = '^(?<name>[A-Za-z0-9_][A-Za-z0-9_-]*)$'
-const STATE_PATH = '^(?<path>/[A-Za-z0-9._@+/-]*)$'
-const FILE_MODE = '^(?<mode>[0-7]{3,4})$'
 # Reserved: the host key pair is stored under this name, so no secret may use it.
 const HOST_KEY_NAME = "host-key"
 # The kinds of generate that make a key pair.
 # SEEALSO; modules/secrets, keyPairKinds
 const KEY_PAIR_KINDS = ["nix-signing-key" "age-key" "ssh-key"]
 
-# Quote text for the shell of the user, so a printed command with a path of spaces or quotes can be pasted as is.
+# Quote a word for a shell: the one of the target, or the one of the user for a printed command to paste.
 def shell-quote []: string -> string {
     $"'($in | str replace --all "'" "'\\''")'"
 }
@@ -94,7 +92,7 @@ def in-repo [
         $env.DEPLOY_MASTER_PRIVATE_KEY_FILE = $env.DEPLOY_MASTER_PRIVATE_KEY_FILE | path expand
     }
     # NOTE; The repository of the working directory, not of this file: a packaged deploy.nu lives in the nix store.
-    let toplevel = do { ^git rev-parse --show-toplevel } | complete
+    let toplevel = ^git rev-parse --show-toplevel | complete
     let repo = $toplevel.stdout | str trim
     if $toplevel.exit_code != 0 or not ($repo | path join maintainers deploy.nu | path exists) {
         error make { msg: "deploy.nu runs inside a checkout of its repository: cd into it first" }
@@ -412,48 +410,30 @@ def git-guard [] {
 
 ## SSH
 #
-# NOTE; An ssh client cannot pass an argument list: it joins the words into one string, and the remote login shell
-# splits it again (`$SHELL -c <string>`).
-#
-# REF; RFC 4254 section 6.5 (the "exec" request), sshd(8) LOGIN PROCESS
-#
-# WARN; So every word sent must survive that round trip unchanged: only words written in this file, preserved paths and
-# modes (link-preserved), the path of the host private key (hostKeyFile of the manifest), and base64. Anything else
-# travels on stdin or as base64. Options are written here and no operand starts with -, except the - for stdin, so the
-# remote program never mistakes an operand for an option.
-#
 # A session describes how to reach the target:
-#   ssh      the `ssh … <login>` argv
-#   as_root  the argv prefix that runs a program of the target system as root
-#   bin      where the target system keeps its programs
+#   destination  the ssh destination, exactly as the user gave it: ssh takes it apart, and for install also
+#                nixos-anywhere, which fails on an ssh:// URI
+#   ssh_options  the ssh options to reach it
+#   as_root      the argv prefix that runs a program of the target system as root
+#   bin          where the target system keeps its programs
 
 # Run a command on the target as the login user, with the pipeline input as its stdin.
 def --wrapped ssh-run [
     session: record
-    ...argv: string # Only words that survive the remote shell unchanged, see the SSH section
+    ...argv: string # The program and its arguments
 ] {
-    run-external ...$session.ssh ...$argv
+    # NOTE; ssh joins its words into one string, which the login shell of the target splits again: quoted, every word
+    # arrives as it was sent.
+    # REF; RFC 4254 section 6.5 (the "exec" request), sshd(8) LOGIN PROCESS
+    run-external "ssh" ...$session.ssh_options $session.destination ...($argv | each {|word| $word | shell-quote })
 }
 
-# Run a program of the target system as root, with the pipeline input as its stdin.
+# Run a helper of the target system as root, with the pipeline input as its stdin.
 def ssh-run-as-root [
     session: record
-    program: string # A program of proesmans.deploy.helpers or of the system
-    ...operands: string # Only words that survive the remote shell unchanged, see the SSH section
+    helper: string # A program of proesmans.deploy.helpers, which takes its input on stdin
 ] {
-    run-external ...$session.ssh ...$session.as_root $"($session.bin)/($program)" ...$operands
-}
-
-# Run a check on the target and return its result, failing only when ssh itself fails.
-def --wrapped ssh-probe [
-    session: record
-    ...argv: string # A check whose exit code is the answer, other than 255
-]: nothing -> record {
-    let result = do { ssh-run $session ...$argv } | complete
-    if $result.exit_code == 255 {
-        error make { msg: $"ssh failed: ($result.stderr | str trim)" }
-    }
-    $result
+    ssh-run $session ...$session.as_root $"($session.bin)/($helper)"
 }
 
 # Open a session on the installer.
@@ -468,8 +448,9 @@ def installer-session [
     # `cp ~/.ssh/authorized_keys /root/.ssh || true` leaves root without a key. A fresh key always gets written.
     ^ssh-keygen -q -t ed25519 -N "" -C "deploy.nu installer login" -f $identity # -N "": no passphrase
     let session = {
+        destination: $installer
         # NOTE; BatchMode fails instead of prompting, so a login key that was not authorized surfaces as an error.
-        ssh: ["ssh" "-o" "BatchMode=yes" "-o" "IdentitiesOnly=yes" "-i" $identity ...$options $installer]
+        ssh_options: ["-o" "BatchMode=yes" "-o" "IdentitiesOnly=yes" "-i" $identity ...$options]
         # NOTE; Runs programs inside the installed system mounted at /mnt.
         as_root: ["sudo" "--non-interactive" "/run/current-system/sw/bin/nixos-enter" "--root" "/mnt" "--"]
         bin: "/nix/var/nix/profiles/system/sw/bin"
@@ -482,7 +463,7 @@ def installer-session [
     let copy_home = $dir | path join "ssh-copy-id-home"
     mkdir ($copy_home | path join ".ssh")
     with-env { HOME: $copy_home } { ^ssh-copy-id -i $identity ...$options $installer }
-    if (do { ssh-run $session "true" } | complete).exit_code != 0 {
+    if (ssh-run $session "true" | complete).exit_code != 0 {
         error make { msg: $"ssh to ($installer) failed with the login key that ssh-copy-id authorized" }
     }
     $session
@@ -501,10 +482,11 @@ def host-session [
     let known_hosts = $dir | path join $"($h.name).known_hosts"
     $keys | each {|key| $"($h.name) ($key)\n" } | str join | save --force $known_hosts
     {
-        ssh: [
-            "ssh" "-o" "ConnectTimeout=10" "-o" "BatchMode=yes"
+        destination: $login
+        ssh_options: [
+            "-o" "ConnectTimeout=10" "-o" "BatchMode=yes"
             "-o" $"UserKnownHostsFile=($known_hosts)" "-o" "GlobalKnownHostsFile=/dev/null"
-            "-o" "StrictHostKeyChecking=yes" "-o" $"HostKeyAlias=($h.name)" $login
+            "-o" "StrictHostKeyChecking=yes" "-o" $"HostKeyAlias=($h.name)"
         ]
         as_root: ["sudo" "--non-interactive"]
         bin: "/run/current-system/sw/bin"
@@ -564,14 +546,15 @@ def update-unlock [
     if $h.binding.sss == null {
         print $"Fewer tang servers than the unlock threshold have a recorded thumbprint: the volumes of ($h.name) keep the recovery key only. Run deploy.nu update-unlock for its tang servers, then for ($h.name)"
     } else {
-        # NOTE; The recovery passphrase authorizes the rebind and stays valid. sss is JSON, so it travels as base64.
+        # NOTE; The recovery passphrase authorizes the rebind and stays valid.
         let root_volume_key = $h.volumeKeys | where {|volume_key| $volume_key.role == "root" } | first
         if not ($root_volume_key.file | path exists) {
             error make { msg: $"($root_volume_key.file) is missing: ($h.name) runs with a root key that is not in the repository, restore the file" }
         }
         let master = if $opened_master == null { unlock-master (master-private-key-file) } else { $opened_master }
-        let encoded_sss = $h.binding.sss | to json --raw | encode base64
-        decrypt-as $root_volume_key.file $master.private | ssh-run-as-root $session deploy-rebind-volumes $encoded_sss
+        { sss: $h.binding.sss, key: (decrypt-as $root_volume_key.file $master.private | encode base64) }
+            | to json --raw
+            | ssh-run-as-root $session deploy-rebind-volumes
         print $"Bound the keys volume of ($h.name) to its tang servers: rerun deploy.nu update-unlock for ($h.name) when they change"
     }
 }
@@ -585,8 +568,8 @@ def record-hardware [h: record, session: record] {
         | from json
         | where {|nic| $nic.link_type == "ether" and ($nic.parentbus? != null) }
         | reduce --fold {} {|nic, found| $found | merge { ($nic.ifname): { mac: ($nic.permaddr? | default $nic.address) } } }
-    # NOTE; Exits 1 with "none" on bare metal, which is a valid answer.
-    let virtualization = ssh-probe $session systemd-detect-virt | get stdout | str trim
+    # NOTE; systemd reports an empty string on bare metal.
+    let virtualization = ssh-run $session systemctl show --property Virtualization --value | str trim | default --empty "none"
     record-discovered $h { nics: $nics, virtualization: $virtualization }
 }
 
@@ -601,31 +584,20 @@ def new-ssh-host-key [
     ^ssh-keygen -y -f $file | str trim | split row " " | first 2 | str join " " # -y: print the public key of the private key file
 }
 
-# Validate a path of the preserved state of a host, which link-preserved sends over ssh.
-def parse-state-path [
-    input: string # An absolute path from the deploy manifest
-]: nothing -> string {
-    parse-exactly $input $STATE_PATH $"a preserved path is absolute, of letters, digits and ._@+/-: got '($input)'"
-}
-
 # Recreate the preserved state of a host at its usual paths below /mnt.
 def link-preserved [h: record, session: record] {
     # NOTE; The installed root has none before its first boot. Directories become bind mounts, files symlinks; the
     # reboot drops them.
-    let state_root = parse-state-path $h.stateRoot
     for directory in $h.preserved.directories {
-        let path = parse-state-path $directory.path
-        let mode = parse-exactly $directory.mode $FILE_MODE $"a preserved directory mode is octal, like 0755: got '($directory.mode)'"
-        let source = $"/mnt($state_root)($path)"
-        let target = $"/mnt($path)"
-        ssh-run $session sudo --non-interactive install --directory --mode $mode $source $target
+        let source = $"/mnt($h.stateRoot)($directory.path)"
+        let target = $"/mnt($directory.path)"
+        ssh-run $session sudo --non-interactive install --directory --mode $directory.mode $source $target
         ssh-run $session sudo --non-interactive mount --bind $source $target
     }
     for file in $h.preserved.files {
-        let path = parse-state-path $file
-        let target = $"/mnt($path)"
+        let target = $"/mnt($file)"
         ssh-run $session sudo --non-interactive mkdir --parents ($target | path dirname)
-        ssh-run $session sudo --non-interactive ln --symbolic --force --no-dereference $"($state_root)($path)" $target
+        ssh-run $session sudo --non-interactive ln --symbolic --force --no-dereference $"($h.stateRoot)($file)" $target
     }
 }
 
@@ -636,10 +608,10 @@ def build-host-attr [
 ]: nothing -> string {
     # NOTE; nix-build reports every derivation it builds and every path it fetches: on the terminal they bury the steps
     # of deploy.nu.
-    let result = do { ^nix-build $h.entrypoint --attr $attr --no-out-link } | complete
+    let result = ^nix-build $h.entrypoint --attr $attr --no-out-link | complete
     if $result.exit_code != 0 {
         print --stderr $"nix-build of ($attr) failed; the end of its output:"
-        print --stderr ($result.stderr | lines | last 40 | str join "\n")
+        print --stderr ($result.stderr | lines | last 25 | str join "\n")
         error make { msg: $"building ($attr) of ($h.name) failed" }
     }
     $result.stdout | str trim
@@ -662,7 +634,7 @@ def --wrapped run-nixos-anywhere [
         } | ignore
     } catch {|err|
         print --stderr "nixos-anywhere failed; the end of its output:"
-        print --stderr (open --raw $log | lines | last 40 | str join "\n")
+        print --stderr (open --raw $log | lines | last 25 | str join "\n")
         $err | error make { msg: "nixos-anywhere failed" }
     }
 }
@@ -674,7 +646,7 @@ def --wrapped run-nixos-anywhere [
 @example "Provision beta on the booted bootstrap ISO" "deploy.nu install beta nixos@bootstrap.local"
 def "main install" [
     host: string # Host name, like beta for beta.nix
-    installer: string # ssh destination of the booted installer, like nixos@bootstrap.local
+    installer: string # [user@]host of the booted installer, like nixos@bootstrap.local; an ssh:// URI does not work
 ] {
     in-repo {|tmpdir|
         let h = load-host $host
@@ -697,12 +669,14 @@ def "main install" [
 
         print $"[2] Logging in to the installer ($installer)"
         let installer_session = installer-session $installer $tmpdir
-        let os_release = ssh-run $installer_session cat /etc/os-release | lines
+        # ERROR; collect raises the error of a failed ssh. With lines alone, a lost connection reads as another system.
+        let os_release = ssh-run $installer_session cat /etc/os-release | collect | lines
         if not ($os_release | any {|line| $line =~ '^VARIANT_ID=.*installer' }) {
             error make { msg: $"($installer) is not a NixOS installer: boot the bootstrap ISO" }
         }
         # NOTE; The host private key is sealed to the TPM; fail now, before partitioning wipes the disk.
-        if $h.facts.tpm and (ssh-probe $installer_session test -c /dev/tpmrm0).exit_code != 0 {
+        # WARN; find exits 0 with or without a match, so a failure is never read as a missing TPM.
+        if $h.facts.tpm and (ssh-run $installer_session find /dev -maxdepth 1 -name tpmrm0 -type c | str trim | is-empty) {
             error make { msg: $"($installer) has no TPM 2.0 \(/dev/tpmrm0), and the facts of ($h.name) say it has one" }
         }
 

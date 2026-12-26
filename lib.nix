@@ -3,7 +3,18 @@
 # SEEALSO; nixpkgs-upstream lib/default.nix
 let
   packagesOverlay = pkgs: _: {
-    writeNushellApplication = pkgs.callPackage ./write-nushell-application { };
+    # NOTE; Empty config and overlays: without them, nixpkgs reads the ones of whoever evaluates.
+    unstable = import inputs.nixpkgs {
+      localSystem.system = pkgs.stdenv.hostPlatform.system;
+      config = { };
+      overlays = [ ];
+    };
+    # TODO; Take the nushell of the stable nixpkgs once that is newer than 0.118.0. The unstable nixpkgs gets the fixes
+    # for script arguments that run as code first.
+    # REF; https://github.com/nushell/nushell/issues/19484
+    writeNushellApplication = pkgs.callPackage ./write-nushell-application {
+      inherit (pkgs.unstable) nushell;
+    };
   };
 
   # NOTE; Overlays at initial construction time of 'pkgs' (aka nixpkgs evaluation) do not impact evaluation time, but

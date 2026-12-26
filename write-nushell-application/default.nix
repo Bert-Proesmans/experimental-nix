@@ -31,7 +31,17 @@
 #
 # `inheritPath` (Bool, _optional_)
 #
-# : Whether the script will inherit the PATH from its parent environment.
+# : Whether the script will inherit the PATH from its parent environment. Needs `inheritEnv`, because PATH is one of
+#   the variables of that environment.
+#
+#   _Default:_ the value of `inheritEnv`
+#
+# `inheritEnv` (Bool, _optional_)
+#
+# : Whether the script will inherit the environment variables of its parent. Without them only `runtimeInputs`,
+#   `runtimeEnv` and what nushell sets itself (eg; PWD) are set.
+#
+#   WARN; The script drops the variables as its first statement: nushell itself still starts with them.
 #
 #   _Default:_ `true`
 #
@@ -99,10 +109,14 @@
   passthru ? { },
   checkPhase ? null,
   derivationArgs ? { },
-  inheritPath ? true,
+  inheritEnv ? true,
+  inheritPath ? inheritEnv,
   bashCompletion ? null,
   autoComplete ? true,
 }@args:
+assert lib.assertMsg (
+  inheritPath -> inheritEnv
+) "writeNushellApplication ${name}: inheritPath = true needs inheritEnv = true";
 let
   nu = lib.getExe nushell;
 
@@ -132,8 +146,13 @@ let
     preferLocalBuild = false;
 
     # NOTE; `nu --no-config-file` as interpreter: a script must not depend on the config of whoever runs it.
+    # NOTE; The kernel hands everything after the interpreter over as one argument, so there is room for one flag.
     text = ''
       #!${nu} --no-config-file
+    ''
+    # NOTE; nushell refuses to hide the variables named here. It sets them itself.
+    + lib.optionalString (!inheritEnv) ''
+      hide-env ...($env | reject --optional config CURRENT_FILE FILE_PWD PWD | columns)
     ''
     + lib.optionalString (runtimeEnv != null) ''
       load-env {

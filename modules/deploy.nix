@@ -27,6 +27,11 @@ let
     ++ lib.optional (key.openSSHFormat or false) "-o"; # OpenSSH private key format
   };
 
+  # In a sudo rule: refuse every argument.
+  #
+  # WARN; Until nushell releases a complete fix, `--help;<command>` as an argument runs the command as root.
+  emptyArgs = ''""'';
+
   # NOTE; The installer has no preservation mounts: deploy.nu (link-preserved) recreates these below /mnt before
   # nixos-install.
   preserved =
@@ -52,7 +57,7 @@ in
     type = lib.types.listOf lib.types.package;
     default = [ ];
     description = ''
-      Programs that help install and update the host. The builder account may run each with sudo, without a password.
+      Programs that help install and update the host. A helper MUST take its input from stdin.
     '';
   };
 
@@ -122,10 +127,16 @@ in
         users = [ config.users.users.builder.name ];
         runAs = "root";
         commands = map (helper: {
-          command = "/run/current-system/sw/bin/${helper.meta.mainProgram}";
+          command = "/run/current-system/sw/bin/${helper.meta.mainProgram} ${emptyArgs}";
           options = [ "NOPASSWD" ];
         }) cfg.helpers;
       }
     ];
+
+    # WARN; Without this, sudo hands over the PATH of builder, and a helper finds in it what its own packages lack:
+    # clevis looks for a program clevis-luks, so builder could put one there that runs as root.
+    security.sudo-rs.extraConfig = ''
+      Defaults:${config.users.users.builder.name} secure_path="/run/current-system/sw/bin"
+    '';
   };
 }

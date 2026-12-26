@@ -19,7 +19,6 @@ let
     runtimeInputs = [
       pkgs.clevis
       pkgs.cryptsetup
-      pkgs.coreutils # cat
     ];
     runtimeEnv.LUKS_DEVICES = builtins.toJSON cfg.binding.devices;
     text = builtins.readFile ./rebind-volumes.nu;
