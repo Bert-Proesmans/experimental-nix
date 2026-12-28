@@ -79,6 +79,26 @@ in
     extraPackages = [ pkgs.nushell ];
   };
 
+  # Default settings of the editor.
+  #
+  # NOTE; The copy skips an existing settings file, so changes made in the editor survive a restart of the service. New
+  # defaults from here arrive at the next boot, because it starts with an empty home directory.
+  systemd.services.code-server = {
+    enableStrictShellChecks = true;
+    preStart =
+      let
+        settings = (pkgs.formats.json { }).generate "code-server-settings.json" {
+          "window.menuBarVisibility" = "visible"; # The default in a browser is a single menu button ("compact")
+          "window.autoDetectColorScheme" = true; # Light or dark theme, as the browser prefers
+          "diffEditor.renderSideBySide" = false; # Inline
+        };
+      in
+      ''
+        mkdir --parents "$HOME/.local/share/code-server/User"
+        cp --update=none --no-preserve=mode ${settings} "$HOME/.local/share/code-server/User/settings.json"
+      '';
+  };
+
   # Shared code in /srv/projects: new files keep the directory's group (setgid) and get a default ACL.
   # Repositories that already exist need this once;
   # git config core.sharedRepository group
