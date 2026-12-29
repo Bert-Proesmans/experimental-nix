@@ -1,5 +1,6 @@
 {
   imports = [
+    ./backup.nix
     ./filesystems.nix
     ./hardware-configuration.nix
     ./pictures.nix

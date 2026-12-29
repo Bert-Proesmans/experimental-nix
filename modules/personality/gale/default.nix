@@ -1,6 +1,7 @@
 { ... }:
 {
   imports = [
+    ./backup.nix
     ./certificates.nix
     ./database.nix
     ./dns.nix
