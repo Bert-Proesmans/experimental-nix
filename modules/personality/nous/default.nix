@@ -45,21 +45,13 @@ in
   proesmans.ephemeral.stateRoot = "/persistent";
   proesmans.ephemeral.preserveCommon = false;
 
-  services.openssh = {
-    enable = true;
-    # Remote development; editors use sftp for file transfers.
-    allowSFTP = true;
-    settings = {
-      PasswordAuthentication = false;
-      KbdInteractiveAuthentication = false;
-      AuthenticationMethods = "publickey";
-      # Editors tunnel through port forwarding.
-      AllowTcpForwarding = "yes";
-      # Use the client's git/ssh keys on this host.
-      AllowAgentForwarding = "yes";
-      AllowStreamLocalForwarding = "no";
-      X11Forwarding = false;
-    };
+  # Remote development; editors use sftp for file transfers.
+  services.openssh.allowSFTP = lib.mkForce true;
+  services.openssh.settings = {
+    # Editors tunnel through port forwarding. "local" allows `ssh -L` and `ssh -D`, and refuses `ssh -R`.
+    AllowTcpForwarding = lib.mkForce "local";
+    # Use the client's git/ssh keys on this host.
+    AllowAgentForwarding = lib.mkForce "yes";
   };
 
   # Remote development in the browser. The port is opened through facts.nix.
@@ -180,5 +172,5 @@ in
 
   # Ignore below
   # Consistent defaults across all machine configurations.
-  system.stateVersion = "26.05";
+  system.stateVersion = "26.11";
 }

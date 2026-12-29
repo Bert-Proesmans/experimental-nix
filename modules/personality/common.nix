@@ -25,11 +25,25 @@
       config.users.groups.wheel.name # Enable 'sudo' for the user
       config.users.groups.systemd-journal.name # Read the systemd service journal without sudo
     ];
-    openssh.authorizedKeys.keys = [
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOs8kDMMm/QFeELt79EG9akdfX7dlfRuTezwVEqbPsM bert@B-PC"
-      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILEeQ/KEIWbUKBc4bhZBUHsBB0yJVZmBuln8oSVrtcA5 bert@B-PC"
-      "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBH5WVNyRTAFtADaEkqN1rJQfgzJ2uDBfRFFeE1Y8FojCmnBZp2cNyycU45P7kApraFXJmUUDHfxDPlwd5b1eNwMXD2Ua1C089zaUR6K8YxUvYlSs8JzYubhRp8XfcPmuhQ== bert+admin@DESKTOP-A2BI391"
-    ];
+    openssh.authorizedKeys.keys =
+      let
+        sshd = config.services.openssh.settings;
+        # The operator needs a terminal on every host, and forwarding only where sshd allows it: on the hosts for remote
+        # development (devlin, nous), whose editors tunnel through it.
+        keyOptions = lib.concatStringsSep "," (
+          [
+            "restrict" # Nothing but commands, unless allowed below
+            "pty"
+          ]
+          ++ lib.optional (sshd.AllowTcpForwarding != "no") "port-forwarding"
+          ++ lib.optional (sshd.AllowAgentForwarding == "yes") "agent-forwarding"
+        );
+      in
+      map (key: "${keyOptions} ${key}") [
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOs8kDMMm/QFeELt79EG9akdfX7dlfRuTezwVEqbPsM bert@B-PC"
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILEeQ/KEIWbUKBc4bhZBUHsBB0yJVZmBuln8oSVrtcA5 bert@B-PC"
+        "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBH5WVNyRTAFtADaEkqN1rJQfgzJ2uDBfRFFeE1Y8FojCmnBZp2cNyycU45P7kApraFXJmUUDHfxDPlwd5b1eNwMXD2Ua1C089zaUR6K8YxUvYlSs8JzYubhRp8XfcPmuhQ== bert+admin@DESKTOP-A2BI391"
+      ];
   };
 
   security.sudo-rs.extraRules = lib.mkMerge [
@@ -57,6 +71,33 @@
     ])
   ];
 
+  ## SSH server
+  #
+  # Public keys only, no SFTP, no forwarding. A host that needs more _must_ override with mkForce.
+  services.openssh = {
+    enable = true;
+    allowSFTP = false;
+    settings = {
+      PasswordAuthentication = false;
+      KbdInteractiveAuthentication = false;
+      AuthenticationMethods = "publickey";
+      AllowTcpForwarding = "no";
+      X11Forwarding = false;
+      AllowAgentForwarding = "no";
+      AllowStreamLocalForwarding = "no";
+    };
+  };
+
+  ## Kernel modules
+  #
+  # Module loading locks once the boot is done.
+  #
+  # NOTE; The live image (deploy = "none") stays unlocked, because installing a host needs modules of disks and
+  # filesystems.
+  # WARN; Whatever needs a new module after that fails until a reboot, eg a USB device or an update that adds one. List
+  # the modules a service loads late in boot.kernelModules.
+  security.lockKernelModules = config.proesmans.facts.self.deploy != "none";
+
   ## No wifi
   #
   # NOTE; No host uses wifi. Even so, systemd-networkd looks up nl80211 (the wifi netlink family) every time it starts.
@@ -68,6 +109,11 @@
   ];
   # NOTE; On by default with hardware.enableRedistributableFirmware = true.
   hardware.wirelessRegulatoryDatabase = false;
+
+  ## No containers
+  #
+  # NOTE; No host uses systemd-nspawn. NixOS installs its service template on every host.
+  systemd.suppressedSystemUnits = [ "systemd-nspawn@.service" ];
 
   ## Resolved
   #

@@ -10,6 +10,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 let
@@ -98,5 +99,10 @@ in
     #
     # NOTE; The unlock waits forever on purpose: no tang server up and nobody typing is a state to sit in, not to fail.
     # The host layout sets tries=0 on the keys volume, and boot.initrd.luks.timeout (which powers off) stays unset.
+
+    # NOTE; tiny-power-button makes the kernel tell PID 1 to power off, so the button also works in the initrd, which has
+    # no logind. It keeps the button in the host OS: on x86_64 HandlePowerKey= of logind has no effect.
+    # NOTE; The aarch64 kernel lacks the module (ACPI_BUTTON=y excludes it): there the button does nothing in the initrd.
+    boot.initrd.kernelModules = lib.optional pkgs.stdenv.hostPlatform.isx86_64 "tiny-power-button";
   };
 }

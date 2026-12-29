@@ -32,12 +32,16 @@
   # The account of the installed hosts (common.nix) stays off the installer.
   users.users.bert-proesmans.enable = false;
 
-  # The operator logs in as nixos, the account of the installer.
-  users.users.nixos.openssh.authorizedKeys.keys = [
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDOs8kDMMm/QFeELt79EG9akdfX7dlfRuTezwVEqbPsM bert@B-PC"
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILEeQ/KEIWbUKBc4bhZBUHsBB0yJVZmBuln8oSVrtcA5 bert@B-PC"
-    "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBH5WVNyRTAFtADaEkqN1rJQfgzJ2uDBfRFFeE1Y8FojCmnBZp2cNyycU45P7kApraFXJmUUDHfxDPlwd5b1eNwMXD2Ua1C089zaUR6K8YxUvYlSs8JzYubhRp8XfcPmuhQ== bert+admin@DESKTOP-A2BI391"
-  ];
+  # The operator logs in as nixos, the account of the installer, with the keys and terminal of the installed hosts.
+  users.users.nixos.openssh.authorizedKeys = {
+    inherit (config.users.users.bert-proesmans.openssh.authorizedKeys) keys;
+  };
+  # deploy.nu authorizes its login key with ssh-copy-id, which falls back to the password set with passwd on the
+  # installer console.
+  services.openssh.settings = {
+    PasswordAuthentication = lib.mkForce true;
+    AuthenticationMethods = lib.mkForce "publickey password"; # Either one
+  };
   # deploy.nu and nixos-anywhere run sudo non-interactively as nixos.
   security.sudo-rs.extraRules = [
     {
