@@ -49,12 +49,14 @@ let
           type = types.enum [
             "local"
             "lan"
+            "tailnet"
           ];
           default = "lan";
           description = ''
             Who gets through the firewall once the host has booted.
             "local": the port stays closed, only programs on the host itself connect.
             "lan": the port is open to the network.
+            "tailnet": the port is open to the members of the tailnet only (proesmans.tailnet).
             WARN; "lan" opens the port on every interface, until facts describe the network interfaces.
             WARN; The initrd has no firewall: anyone on the network reaches its services, whatever this says.
           '';
@@ -190,6 +192,19 @@ let
           description = ''
             The public keys of the key pairs deploy.nu generated for proesmans.secrets of this host, by secret name.
             Generated, see discovered.json: deploy.nu records them when it generates the key pair.
+          '';
+        };
+        tailscaleAddress = mkOption {
+          # The range 100.64.0.0/10
+          type = types.nullOr (
+            types.strMatching "100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])(\\.[0-9]{1,3}){2}"
+          );
+          default = null;
+          example = "100.64.0.10";
+          description = ''
+            The IPv4 address of the host in the tailnet (proesmans.tailnet). While null, peers leave this host out of
+            what they run over the tailnet.
+            Tailscale assigns it when the host first joins; read it there with `tailscale ip --4`.
           '';
         };
         ipv6Prefix = mkOption {
