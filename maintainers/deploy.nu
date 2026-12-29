@@ -556,7 +556,7 @@ def --wrapped run-nixos-anywhere [
 #
 
 # Install a host on a machine booted from the bootstrap ISO.
-@example "Provision beta on the booted bootstrap ISO" "deploy.nu install beta nixos@bootstrap.local"
+@example "Provision buddy on the booted bootstrap ISO" "deploy.nu install buddy nixos@bootstrap.local"
 def "main install" [
     host: string # Host name, like beta for beta.nix
     installer: string # [user@]host of the booted installer, like nixos@bootstrap.local; an ssh:// URI does not work
