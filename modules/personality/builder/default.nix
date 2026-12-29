@@ -3,6 +3,10 @@
     ./build-next.nix
     ./filesystems.nix
     ./hardware-configuration.nix
+    # TODO; Enable once pictures.proesmans.eu leads to gale, then make the key pair using;
+    # maintainers/deploy.nu generate-secrets builder
+    #
+    # ./remote-builder.nix
   ];
 
   # TODO; Enable when the webhooks exist, then store them using;

@@ -9,6 +9,7 @@
     ./hardware-configuration.nix
     ./pictures.nix
     ./pictures-storage.nix
+    ./remote-builder.nix
     ./tls-termination.nix
     ./web-security.nix
   ];
