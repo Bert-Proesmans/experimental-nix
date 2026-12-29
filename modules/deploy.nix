@@ -83,7 +83,7 @@ in
 
     ## Builder account
     #
-    # The account for deploy.nu to log in with on a running host. As root it runs the helpers, and nothing else.
+    # The automation account for updating hosts. As root it runs only the helpers.
     users.users.builder = {
       isSystemUser = true;
       group = config.users.groups.builder.name;
@@ -91,7 +91,8 @@ in
       extraGroups = [ config.users.groups.wheel.name ];
       # Without this, a system user gets nologin as its shell and every command sent over ssh fails.
       useDefaultShell = true;
-      # TODO; Authorize the login key of the deployer.
+      # TODO; Authorize the login key of the deployer as "restrict ssh-ed25519 ..": the deploy scripts and nix copy only
+      # run commands.
       openssh.authorizedKeys.keys = [ ];
     };
     users.groups.builder = { };

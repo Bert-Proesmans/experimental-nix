@@ -94,12 +94,10 @@ let
           ];
           default = "substitute";
           description = ''
-            How deploy.nu gets the software onto the host when it installs it (nixos-anywhere, on the bootstrap live image).
-            "substitute": the host downloads what it can from the binary caches (the internet cache), the deploying host
-            sends the rest. Good for a host far away.
-            "push": the deploying host sends everything, the host downloads nothing. Good for a host with a fast link to
-            the deploying host.
-            "none": never deployed, like the live image itself.
+            How the software reaches the host.
+            "substitute": the host downloads what the binary caches have, the deploying host sends the rest.
+            "push": the deploying host sends everything.
+            "none": never deployed, like the live image.
           '';
         };
         encrypted = mkOption {

@@ -1,4 +1,4 @@
-# Enter a shell with maintainers/deploy.nu on PATH, with bash completion, using;
+# Enter a shell for development using;
 # nix-shell
 #
 # Or with the nix3 command line using;
@@ -28,9 +28,24 @@ let
       git
     ];
   };
+
+  update = pkgs.writeNushellApplication {
+    name = "update.nu";
+    text = builtins.readFile ./maintainers/update.nu;
+    runtimeInputs = [
+      pkgs.coreutils # test, for nixos-rebuild
+      pkgs.nix
+      pkgs.openssh
+      pkgs.nixos-rebuild-ng
+      pkgs.git
+    ];
+  };
 in
 pkgs.mkShellNoCC {
-  packages = [ deploy ];
+  packages = [
+    deploy
+    update
+  ];
 
   # The completion is built on the bash-completion API and is found by its .bash suffix, which bash-completion loads
   # since 2.12; load the nixpkgs one when the interactive shell has none, or an older one.

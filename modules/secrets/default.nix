@@ -140,9 +140,8 @@ in
               default = null;
               example = "Discord: channel settings, Integrations, Webhooks, copy the URL of the webhook";
               description = ''
-                Where the issuer rotates the value; reset-all-secrets prints it. For a value owned outside this
-                repository, like an API token, which deploy.nu edit-secret stores. Set exactly one of rotate and
-                generate.
+                Where the issuer rotates the secret value. This instruction is communicated to the operator when editing secrets.
+                Set this option for non-owned secrets, like an API token, and skip `generate`.
               '';
             };
             generate = lib.mkOption {
@@ -155,12 +154,11 @@ in
               default = null;
               example = "nix-signing-key";
               description = ''
-                The kind of key pair deploy.nu generates while the repository has none (generate-secrets, install), for a
-                value this repository owns. The public key becomes the fact secretPublicKeys.<name> of the host. To
-                replace the key pair, delete the .age file and run generate-secrets; reset-all-secrets generates every
-                one anew. Set exactly one of rotate and generate.
-                  nix-signing-key  a nix store signing key (secret-key-files), named <host>-<YYYYMMDDhhmmss> after the
-                                   time it was made
+                Type of automatically generated secret value. The "public key"-part becomes a fact of this host.
+                To replace the key pair, delete the .age file and run generate-secrets.
+                Set this option for owned secrets, like ssh host keys, and skip `rotate`.
+                  nix-signing-key  a nix store signing key (nix store sign --key-file), named
+                                   <host>-<YYYYMMDDhhmmss> after the time it was made
                   ssh-key          an ed25519 OpenSSH private key without passphrase, commented <host>-<name>
               '';
             };
