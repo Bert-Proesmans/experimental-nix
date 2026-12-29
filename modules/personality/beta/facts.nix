@@ -1,8 +1,9 @@
 let
-  host = "beta.alpha.proesmans.eu";
+  host = "beta.beta.proesmans.eu";
 in
 {
-  domain = "alpha.proesmans.eu";
+  domain = "beta.proesmans.eu";
+  encrypted = true;
 
   services.ssh = {
     port = 22;

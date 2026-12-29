@@ -13,10 +13,10 @@ let
         };
         host = mkOption {
           type = types.str;
-          example = "beta.local";
+          example = "beta.beta.proesmans.eu";
           description = ''
-            The name or number other hosts use to reach the service: a DNS name, an mDNS name or a bare IP address (an IPv6
-            address without brackets). A peer in its initrd resolves only DNS and mDNS, no /etc/hosts.
+            The name or number other hosts use to reach the service: a DNS name or a bare IP address (an IPv6 address
+            without brackets). A peer in its initrd resolves only DNS, no /etc/hosts.
             A DNS name works when the DNS server from DHCP knows the host (an OCI VCN does).
           '';
         };
@@ -84,6 +84,7 @@ let
           example = "home.arpa";
           description = ''
             The DNS domain of the host.
+            Hosts share a network link only within their domain, eg one house or one cloud network.
           '';
         };
         deploy = mkOption {

@@ -1,19 +1,11 @@
-{ lib, ... }:
+# Bare metal.
+# - CPU: Intel 6000 series
+# - RAM: 16 GiB
+# - Disk: 256 GB SSD, 3x 4 TB HDD for ZFS
 {
+  imports = [ ../bare-metal.nix ];
+
   nixpkgs.hostPlatform = "x86_64-linux";
 
-  boot.initrd.availableKernelModules = [
-    "ahci"
-    "nvme"
-    "sd_mod"
-    "usbhid"
-    "xhci_pci"
-  ];
-  # NOTE; (Nested) virtualization: kvm-intel or kvm-amd loads by itself, udev matches the vmx or svm flag of the CPU.
-  # Listing both in boot.kernelModules made the one that does not match fail with a warning on every boot.
-
-  boot.loader.systemd-boot.enable = true;
-  boot.loader.efi.canTouchEfiVariables = lib.mkDefault true;
-
-  hardware.enableRedistributableFirmware = true;
+  hardware.cpu.intel.updateMicrocode = true;
 }

@@ -1,73 +1,19 @@
 {
+  imports = [ ../../encrypt/storage.nix ];
+
   # Required by ZFS; must be unique per host (8 hex digits).
   # Generate using;
   # openssl rand -hex 4
   networking.hostId = "d918f084";
-  boot.supportedFilesystems = [ "zfs" ];
-  boot.zfs.forceImportRoot = false;
 
-  disko.devices = {
-    disk.main = {
-      type = "disk";
-      device = "/dev/sda";
-
-      content = {
-        type = "gpt";
-
-        partitions.esp = {
-          name = "ESP";
-          size = "1G";
-          type = "EF00";
-          content = {
-            type = "filesystem";
-            format = "vfat";
-            mountpoint = "/boot";
-            mountOptions = [ "umask=0077" ];
-          };
-        };
-
-        partitions.zfs = {
-          name = "zfs";
-          size = "100%";
-          content = {
-            type = "zfs";
-            pool = "data";
-          };
-        };
-      };
-    };
-
-    zpool.data = {
-      type = "zpool";
-      options = {
-        ashift = "12"; # 2^12 = 4 KiB sectors
-        autotrim = "on";
-      };
-      rootFsOptions = {
-        compression = "zstd";
-        acltype = "posixacl";
-        xattr = "sa";
-        atime = "off";
-        mountpoint = "none";
-      };
-
-      datasets = {
-        root = {
-          type = "zfs_fs";
-          mountpoint = "/";
-          options.mountpoint = "legacy";
-        };
-        nix = {
-          type = "zfs_fs";
-          mountpoint = "/nix";
-          options.mountpoint = "legacy";
-        };
-        home = {
-          type = "zfs_fs";
-          mountpoint = "/home";
-          options.mountpoint = "legacy";
-        };
-      };
-    };
+  # TODO; Fill in the disks of beta, find their names on the installer using;
+  # ls -l /dev/disk/by-id/
+  #
+  # WARN; Fill in all four at once. An install stops at the first TODO, and disk main is wiped before the HDDs.
+  disko.devices.disk = {
+    main.device = "/dev/disk/by-id/TODO-main";
+    storage-one.device = "/dev/disk/by-id/TODO-storage-one";
+    storage-two.device = "/dev/disk/by-id/TODO-storage-two";
+    storage-three.device = "/dev/disk/by-id/TODO-storage-three";
   };
 }

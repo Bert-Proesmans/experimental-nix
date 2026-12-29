@@ -129,7 +129,7 @@
     settings.Resolve = {
       # Disabled in favour of mDNS
       LLMNR = false;
-      # NOTE; MulticastDNS is up to modules/mdns, which turns it on where a host or a peer of its domain uses .local.
+      # NOTE; MulticastDNS is up to modules/mdns, which turns it on where a host announces a service.
       Domains = [ "~." ];
     };
   };
