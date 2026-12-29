@@ -2,6 +2,7 @@
   imports = [
     ./filesystems.nix
     ./hardware-configuration.nix
+    ./pictures.nix
   ];
 
   # TODO; Enable when the webhooks exist, then store them using;
