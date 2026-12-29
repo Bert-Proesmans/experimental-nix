@@ -7,9 +7,11 @@
     ./encrypt
     ./ephemeral.nix
     ./facts
+    ./health
     ./hyper-v.nix
     ./integrity
     ./mdns
+    ./notify
     ./nss-resolve.nix
     ./oom.nix
     ./secrets

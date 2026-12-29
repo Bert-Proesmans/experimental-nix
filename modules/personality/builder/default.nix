@@ -1,9 +1,15 @@
 {
   imports = [
+    ./build-next.nix
     ./filesystems.nix
     ./hardware-configuration.nix
-    ./build-next.nix
   ];
+
+  # TODO; Enable when the webhooks exist, then store them using;
+  # maintainers/deploy.nu edit-secret builder discord-alert-webhook
+  # maintainers/deploy.nu edit-secret builder discord-log-webhook
+  #
+  # proesmans.services.notify.enable = true;
 
   ## Signing
   #
@@ -26,15 +32,6 @@
   # TODO; Enable, then make the key pair. Until then maintainers/update.nu push has no key to sign with.
   #
   # proesmans.secrets.nix-signing-key.generate = "nix-signing-key";
-
-  # NOTE; nix-build evaluates ci.nix in this unit, outside the cgroup of the nix-daemon that runs the builds.
-  #
-  # WARN; Assumes these limits fit; they are not measured. Check using;
-  # systemctl show build-next --property=MemoryPeak
-  systemd.services.build-next.serviceConfig = {
-    MemoryHigh = "40%"; # of physical RAM
-    MemoryMax = "50%"; # of physical RAM
-  };
 
   # Ignore below
   # Consistent defaults across all machine configurations.

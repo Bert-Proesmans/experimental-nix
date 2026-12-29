@@ -88,6 +88,13 @@
     };
   };
 
+  ## Health
+  #
+  # A generation that fails to boot gives way to an older one. The live image (deploy = "none") has only one.
+  #
+  # WARN; A fallback stays silent when the older generation has proesmans.services.notify off.
+  proesmans.health.enable = config.proesmans.facts.self.deploy != "none";
+
   ## Kernel modules
   #
   # Module loading locks once the boot is done.
