@@ -1,32 +1,21 @@
-# Sends aarch64 derivations to gale. Everything else builds here, also while gale is off.
+# Lets build-next build gale, on gale.
 # SEEALSO; modules/personality/gale/remote-builder.nix, the server
 { config, ... }:
 let
   inherit (config.proesmans.facts.hosts) gale;
+  key = config.proesmans.secrets.gale-ssh-key;
 in
 {
+  # Make the key pair using;
+  # maintainers/deploy.nu generate-secrets builder
   proesmans.secrets.gale-ssh-key.generate = "ssh-key";
 
-  nix.distributedBuilds = true;
-  # gale downloads what the binary caches have, instead of receiving it from here.
-  nix.settings.builders-use-substitutes = true;
-  # WARN; The results come back unchecked. Root on gale could plant a source that the x86 systems share, and builder
-  # signs those.
-  #
-  # ERROR; "cannot add path .. because it lacks a signature by a trusted key"
-  # gale deleted an earlier result that the build needs, and only accepts it back signed. Sign it using;
-  # sudo nix store sign --key-file /run/keys/nix-signing-key <path>
-  nix.buildMachines = [
-    {
-      hostName = "gale";
-      protocol = "ssh-ng";
-      systems = [ "aarch64-linux" ];
-      sshUser = "nix-ssh";
-      sshKey = config.proesmans.secrets.gale-ssh-key.path;
-      maxJobs = 1; # A build already uses both cores
-      supportedFeatures = [ "big-parallel" ];
-    }
-  ];
+  # WARN; Don't put gale in nix.buildMachines. Nix doesn't verify the results that come back, so root on gale could
+  # replace a download shared by the x86 systems, which builder signs! In a remote store the results stay on gale.
+  systemd.services.build-next = {
+    secrets = [ key.name ];
+    environment.GALE_STORE = "ssh-ng://nix-ssh@gale?ssh-key=%d/${key.name}";
+  };
 
   # NOTE; The name of the site leads to gale from home. Another host behind that name fails the check of the host key.
   programs.ssh.extraConfig = ''

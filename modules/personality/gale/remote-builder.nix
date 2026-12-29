@@ -6,15 +6,14 @@ let
   publicKey = config.proesmans.facts.hosts.builder.secretPublicKeys.gale-ssh-key or null;
 in
 {
-  # NOTE; The key only reaches the nix daemon, as account nix-ssh. A trusted user of the daemon is as good as root, so
-  # nix.sshServe.trusted stays off.
+  # NOTE; The account nix-ssh is not a trusted user of the nix daemon, because that basically gives root access.
   nix.sshServe = {
     enable = true;
     protocol = "ssh-ng";
     keys = lib.optional (publicKey != null) "restrict ${publicKey}";
   };
 
-  # Builds only get the processor time that Immich and postgres leave.
+  # Ensure builds don't starve Immich and postgres of processor time and memory
   systemd.services.nix-daemon.serviceConfig = {
     CPUWeight = "idle";
     # NOTE; The ARC of ZFS (1 GiB), the asset cache of nginx (3 GiB), Immich and postgres need the rest.

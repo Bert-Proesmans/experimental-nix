@@ -21,7 +21,7 @@
   # NOTE; Every update of the kernel or initrd adds a copy to the ESP. Once the ESP is full, updates fail.
   # 8 entries would leave ~140 MB of the 1 GiB, by an estimate: the initrd of gale is not measured.
   boot.loader.systemd-boot.configurationLimit = 7; # Boot entries
-  boot.loader.systemd-boot.netbootxyz.enable = true; # Installers over the network, 1 MB on the ESP
+  boot.loader.systemd-boot.netbootxyz.enable = true;
   boot.loader.efi.canTouchEfiVariables = false;
   # The VNC and serial consoles of OCI. The last one is /dev/console.
   boot.kernelParams = [
