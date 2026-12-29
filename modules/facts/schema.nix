@@ -3,7 +3,8 @@ let
   inherit (lib) types mkOption;
 
   service =
-    { ... }:
+    host:
+    { config, ... }:
     {
       options = {
         scheme = mkOption {
@@ -67,11 +68,32 @@ let
             on top of loopback (modules/encrypt/unlock/server.nix).
           '';
         };
+        ipv6Suffix = mkOption {
+          type = types.nullOr (types.strMatching "[1-9a-f][0-9a-f]{0,3}");
+          default = null;
+          example = "443";
+          description = ''
+            Last group of the IPv6 address of the service. Setting it publishes the address as the AAAA record of `host`
+            (modules/personality/gale/dns.nix).
+            WARN; Services with the same DNS name must share the suffix.
+          '';
+        };
+        ipv6 = mkOption {
+          type = types.nullOr types.str;
+          readOnly = true;
+          default =
+            if host.ipv6Prefix != null && config.ipv6Suffix != null then
+              "${host.ipv6Prefix}::${config.ipv6Suffix}"
+            else
+              null;
+          defaultText = lib.literalExpression ''"''${ipv6Prefix}::''${ipv6Suffix}"'';
+          description = "IPv6 address of the service.";
+        };
       };
     };
 
   host =
-    { name, ... }:
+    { name, config, ... }:
     {
       options = {
         hostname = mkOption {
@@ -170,6 +192,12 @@ let
             Generated, see discovered.json: deploy.nu records them when it generates the key pair.
           '';
         };
+        ipv6Prefix = mkOption {
+          type = types.nullOr (types.strMatching "([0-9a-f]{1,4}:){4}[0-9a-f]{1,4}");
+          default = null;
+          example = "2001:db8:0:11:3";
+          description = "IPv6 prefix of the host, its first five groups.";
+        };
         services = mkOption {
           default = { };
           description = ''
@@ -178,7 +206,7 @@ let
             peers unlock.
             Any other name only gets what its exposure (firewall) and mdns (announcement) say.
           '';
-          type = types.attrsOf (types.submodule service);
+          type = types.attrsOf (types.submodule (service config));
         };
       };
     };

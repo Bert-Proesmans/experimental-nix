@@ -9,20 +9,16 @@
     (modulesPath + "/installer/cd-dvd/installation-cd-minimal.nix")
   ];
 
-  nixpkgs.hostPlatform = "x86_64-linux";
-
-  virtualisation.hypervGuest.enable = true;
-
   # Software watchdog.
-  # NOTE; kvm-intel or kvm-amd loads by itself: udev matches the vmx or svm flag of the CPU.
   boot.kernelModules = [ "softdog" ];
-  boot.initrd.systemd.emergencyAccess = true;
-  boot.kernelParams = [
-    "zswap.enabled=1"
-    "zswap.max_pool_percent=50"
-    "zswap.compressor=zstd"
-    "zswap.zpool=zsmalloc"
-  ];
+  # The serial console of the OCI A1 shape. On x86_64, pick the serial console in the boot menu.
+  boot.kernelParams = lib.mkIf config.nixpkgs.hostPlatform.isAarch64 [ "console=ttyAMA0,115200" ];
+
+  # NOTE; Installing a host with 1 GB of RAM (VM.Standard.E2.1.Micro) copies its closure through RAM, and a live image has
+  # no disk to swap to. Compressed swap absorbs the peaks.
+  zramSwap.enable = true;
+  # NOTE; Pages in zram have no locality: the default of reading 8 pages per swap fault only pollutes the swap cache.
+  boot.kernel.sysctl."vm.page-cluster" = 0; # 2^0 = 1 page per swap fault
   boot.zfs.forceImportRoot = false;
 
   # The installer profile enables NetworkManager; common.nix uses networkd.
@@ -64,8 +60,4 @@
   nix.registry = lib.mkForce { };
   system.extraDependencies = lib.mkForce [ ];
   environment.defaultPackages = lib.mkForce [ ];
-
-  # Ignore below
-  # Consistent defaults across all machine configurations.
-  system.stateVersion = config.system.nixos.release;
 }
