@@ -74,7 +74,10 @@ in
       inherit (config.proesmans.encrypt) volumeKeys;
       sshHostKeys = map (hostKey config.proesmans.facts.hostName) config.services.openssh.hostKeys;
       binding =
-        if self.encrypted then { inherit (config.proesmans.encrypt.unlock.binding) sss unarmed; } else null;
+        if self.encrypted then
+          { inherit (config.proesmans.encrypt.unlock.binding) sss unarmed gate; }
+        else
+          null;
     };
   };
 

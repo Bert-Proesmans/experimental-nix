@@ -148,7 +148,7 @@ def parse-host-manifest [
         sshHostKeys: list<record<path: path, args: list<string>>>
         stateRoot: string
         preserved: record<directories: list<record<path: string, mode: string>>, files: list<string>>
-        binding: oneof<nothing, record<sss: oneof<nothing, record>, unarmed: list<string>>>
+        binding: oneof<nothing, record<sss: oneof<nothing, record>, unarmed: list<string>, gate: oneof<nothing, record<host: string, url: string>>>>
     > # proesmans.deploy.manifest of the host, as modules/deploy.nix builds it
 ]: nothing -> record {
     # NOTE; nushell checks the shape at runtime, so a change on the Nix side fails here, before a target is touched.
@@ -441,11 +441,24 @@ def host-session [
 ## Steps on a target
 #
 
-# Record the tang thumbprint of a host in the repository, and bind its keys volume on the host to the tang servers.
+# The clevis sss config that binds a host to its unlock gate.
+#
+# WARN; Keep the advertisement out of the repository, which is public: whoever knows it can make the gate send messages.
+def gate-sss [
+    h: record
+    gate_session: record
+]: nothing -> record {
+    let advertisement = $h.name | ssh-run-as-root $gate_session unlock-gate-arm | from json
+    { t: 1, pins: { tang: [{ url: $h.binding.gate.url, adv: $advertisement }] } }
+}
+
+# Record the tang thumbprint of a host in the repository, and bind its keys volume on the host to the tang servers, or to
+# its unlock gate.
 def update-unlock [
     h: record
     session: record
     opened_master: any # The unlocked master key pair, or null to unlock it on need
+    gate_session: any # The session of the unlock gate, or null to leave a host with a gate as it is
 ] {
     if "tang" in ($h.facts.services | columns) {
         let thumbprint = ssh-run-as-root $session tang-arm | str trim
@@ -458,7 +471,14 @@ def update-unlock [
     if ($h.binding.unarmed | is-not-empty) {
         print $"No tang thumbprint recorded yet, so left out for ($h.name): ($h.binding.unarmed | str join ', ')"
     }
-    if $h.binding.sss == null {
+    if $h.binding.gate != null and $gate_session == null {
+        print $"($h.name) keeps the recovery key only, until this binds it to its gate: deploy.nu update-unlock ($h.name) <address of ($h.name)> --gate-target <address of ($h.binding.gate.host)>"
+        return
+    }
+    let sss = if $h.binding.gate == null { $h.binding.sss } else { gate-sss $h $gate_session }
+    if $sss == null and ($h.binding.unarmed | is-empty) {
+        print $"No other host serves tang to ($h.name), so it keeps the recovery key only"
+    } else if $sss == null {
         print $"Too few tang servers have a recorded thumbprint, so ($h.name) keeps the recovery key only. Run update-unlock for them, then for ($h.name)"
     } else {
         # NOTE; The recovery passphrase authorizes the rebind and stays valid.
@@ -467,7 +487,7 @@ def update-unlock [
             error make { msg: $"($root_volume_key.file) is missing: ($h.name) runs with a root key that is not in the repository. Restore the file, or reinstall ($h.name) when reset-all-secrets deleted it" }
         }
         let master = if $opened_master == null { unlock-master (master-private-key-file) } else { $opened_master }
-        { sss: $h.binding.sss, key: (decrypt-as $root_volume_key.file $master.private | encode base64) }
+        { sss: $sss, key: (decrypt-as $root_volume_key.file $master.private | encode base64) }
             | to json --raw
             | ssh-run-as-root $session deploy-rebind-volumes
         print $"Bound the keys volume of ($h.name) to its tang servers: rerun deploy.nu update-unlock for ($h.name) when they change"
@@ -634,7 +654,7 @@ def "main install" [
             print $"Recorded the sshd host keys of ($h.name): commit discovered.json"
             $host_private_key | ssh-run-as-root $installer_session deploy-store-host-key
             print $"Stored the host private key on ($h.name)"
-            update-unlock $h $installer_session $master
+            update-unlock $h $installer_session $master null
             record-hardware $h $installer_session
             print $"Recorded the hardware of ($h.name): commit discovered.json"
         } catch {|err|
@@ -685,20 +705,29 @@ def "main generate-secrets" [
     }
 }
 
-# Record the tang thumbprint of a host in the repository, and bind its keys volume on the host to the tang servers.
+# Record the tang thumbprint of a host in the repository, and bind its keys volume on the host to the tang servers, or to
+# its unlock gate.
 #
-# Run it for the tang servers first, then for the encrypted hosts that unlock from them.
-@example "Bind beta to its tang servers" "deploy.nu update-unlock beta beta.local"
+# Run it for the tang servers first, then for the encrypted hosts that unlock from them. For a host with a gate, it waits
+# until you approve on Discord.
+@example "Bind toot to its tang servers" "deploy.nu update-unlock toot <address of toot>"
+@example "Bind buddy to its gate" "deploy.nu update-unlock buddy <address of buddy> --gate-target <address of toot>"
 def "main update-unlock" [
     host: string # Host name, like beta for beta.nix
     target: string # ssh destination of the host
+    --gate-target: string # ssh destination of the gate of the host
 ] {
     in-repo {|run_dir|
         let h = load-host $host
         if (not $h.facts.encrypted) and ("tang" not-in ($h.facts.services | columns)) {
             error make { msg: $"($h.name) has no tang fact and is not encrypted: nothing to do" }
         }
-        update-unlock $h (host-session $h $target $run_dir) null
+        let gate = $h.binding?.gate?
+        if ($gate == null) != ($gate_target == null) {
+            error make { msg: (if $gate == null { $"($h.name) has no gate: leave out --gate-target" } else { $"($h.name) unlocks through its gate: add --gate-target <address of ($gate.host)>" }) }
+        }
+        let gate_session = if $gate == null { null } else { host-session (load-host $gate.host) $gate_target $run_dir }
+        update-unlock $h (host-session $h $target $run_dir) null $gate_session
     }
 }
 

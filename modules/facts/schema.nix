@@ -217,8 +217,8 @@ let
           default = { };
           description = ''
             What the host serves, by name.
-            Two names do extra work: "ssh" sets the port of openssh, "tang" runs a tang server so the host helps its
-            peers unlock.
+            Three names do extra work: "ssh" sets the port of openssh, "tang" runs a tang server so the host helps its
+            peers unlock, "unlock-gate" unlocks hosts after an approval on Discord (modules/encrypt/unlock/gate.nix).
             Any other name only gets what its exposure (firewall) and mdns (announcement) say.
           '';
           type = types.attrsOf (types.submodule (service config));

@@ -5,6 +5,10 @@
     ./hardware-configuration.nix
   ];
 
+  # TODO; Enable when toot serves the unlock gate (modules/personality/toot/facts.nix).
+  #
+  # proesmans.encrypt.unlock.gate = "toot";
+
   # TODO; Enable when the webhooks exist, then store them using;
   # maintainers/deploy.nu edit-secret beta discord-alert-webhook
   # maintainers/deploy.nu edit-secret beta discord-log-webhook
