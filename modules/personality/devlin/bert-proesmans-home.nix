@@ -10,6 +10,48 @@ let
   sshPeers = lib.filterAttrs (_: host: host.services ? ssh) (
     removeAttrs osConfig.proesmans.facts.hosts [ osConfig.proesmans.facts.hostName ]
   );
+
+  smartEditor = pkgs.writeShellApplication {
+    name = "smart-editor";
+    runtimeInputs = [ pkgs.vim ];
+    text = ''
+      fallback() {
+        exec vim \
+          -N \
+          -u NONE \
+          -i NONE \
+          -n \
+          --noplugin \
+          --cmd 'set nobackup nowritebackup noswapfile noundofile viminfo= history=0 nomodeline backspace=indent,eol,start' \
+          -- "$@"
+      }
+
+      # Manual override for ultra-sensitive edits: NO_VSCODE_EDITOR=1 sops file.yaml
+      if [[ -n "''${NO_VSCODE_EDITOR:-}" ]]; then
+        fallback "$@"
+      fi
+
+      # Optional: automatically keep known secret/RAM-temp paths inside vim
+      # for arg in "$@"; do
+      #   case "$arg" in
+      #     /dev/shm/*|*.sops.*|*.age) fallback "$@" ;;
+      #   esac
+      # done
+
+      # Require an active VS Code Remote CLI IPC socket (avoids stale tmux sockets)
+      if [[ -z "''${VSCODE_IPC_HOOK_CLI:-}" || ! -S "''${VSCODE_IPC_HOOK_CLI}" ]]; then
+        fallback "$@"
+      fi
+
+      # Ensure `code` resolves to the remote-cli shim
+      vscode_bin="$(command -v code || true)"
+      if [[ -z "''${vscode_bin}" || "''${vscode_bin}" != *remote-cli* ]]; then
+        fallback "$@"
+      fi
+
+      exec "''${vscode_bin}" --wait -- "$@"
+    '';
+  };
 in
 {
   home.packages = [
@@ -18,6 +60,11 @@ in
     # rga searches PDFs, archives and office documents by running rg, so it shares the ripgrep config.
     pkgs.ripgrep-all
   ];
+
+  home.sessionVariables = {
+    EDITOR = lib.getExe smartEditor;
+    VISUAL = lib.getExe smartEditor;
+  };
 
   home.keyboard.options = [
     # CAPS-LOCK -> CONTROL
