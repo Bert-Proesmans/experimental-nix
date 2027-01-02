@@ -25,9 +25,9 @@
       "type": "Tarball",
       "fetchType": "tarball",
       "origin": "https://channels.nixos.org/nixos-26.11/nixexprs.tar.zst",
-      "revision": "32495c760d5d963a175b0048d9447612acc3574f",
-      "url": "https://releases.nixos.org/nixos/26.11/nixos-26.11.4395.32495c760d5d/nixexprs.tar.zst?rev=32495c760d5d963a175b0048d9447612acc3574f&lastModified=1798703951",
-      "hash": "sha256-LXfWHZlcZZwWHk3D8wGRC2qWhPIe7OzYka7wgxqxnlU="
+      "revision": "efa381e7ee715d233e2505b6a8a09ed3cd0cbddf",
+      "url": "https://releases.nixos.org/nixos/26.11-small/nixos-26.11.4533.efa381e7ee71/nixexprs.tar.zst?rev=efa381e7ee715d233e2505b6a8a09ed3cd0cbddf&lastModified=1798867442",
+      "hash": "sha256-rXLsrAWl9lrM7IIpHPQJuhuEadagwlFRzAw3a9J/wFQ="
     },
     "nixos-vscode-server": {
       "type": "GitHub",
